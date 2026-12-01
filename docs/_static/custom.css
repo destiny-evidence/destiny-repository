@@ -5,3 +5,9 @@
 .bd-page-width {
   max-width: 100rem; /* default is 88rem */
 }
+
+/* Mermaid always draws in its light colours, so keep its backdrop light in dark mode */
+html[data-theme="dark"] pre.mermaid,
+html[data-theme="dark"] .mermaid-container-fullscreen {
+  background-color: #fff;
+}
