@@ -9,7 +9,7 @@ Exporting References
 
 An export writes references to a file you can download, as JSON Lines (the default) or RIS. You can export every reference matching a search, or a list of references you name. Both run in the background: you request the export, poll until it completes, then download the result.
 
-The export endpoints require :doc:`authentication <oauth>`. We recommend using the :doc:`SDK <../sdk/sdk>` to call them, though the `underlying API <https://api.evidence-repository.org/redoc#tag/exports>`_ is also available.
+The export endpoints require :doc:`authentication <oauth>`. We recommend using the :doc:`SDK <../sdk/sdk>` to call them, though the `underlying API <https://api.evidence-repository.org/redoc#tag/exports>`_ is also available. Endpoint paths on this page are relative to the versioned API root, for example ``https://api.evidence-repository.org/v1``.
 
 Limits
 ------
@@ -23,14 +23,14 @@ Limits
 
 A search export counts its matches before it starts and is refused if they exceed your limit, rather than cut short at the limit.
 
-These limits may change. The `API documentation <https://api.evidence-repository.org/redoc#tag/exports>`_ always states the ones in force.
+The limits, chunk size and link lifetime on this page are the current settings and may change. The `API documentation <https://api.evidence-repository.org/redoc#tag/exports>`_ always states the limits in force.
 
 .. _large-exports:
 
 Getting larger exports
 ^^^^^^^^^^^^^^^^^^^^^^
 
-The web interface exports up to 10,000 references at a time. To export more, request the export through the API with the ``reference.large_export.requester`` permission. This permission is granted on request: :ref:`reach out <oauth-provisioning>`, naming the environments you need it in.
+The Evidence Repository website (``data.evidence-repository.org``) exports up to 10,000 references at a time. To export more, request the export through the API with the ``reference.large_export.requester`` permission. This permission is granted on request: :ref:`reach out <oauth-provisioning>`, naming the environments you need it in.
 
 
 Exporting a Search
@@ -50,7 +50,7 @@ Tracking Progress
 
 The ``GET /references/search/exports/{id}/`` endpoint returns the export and its ``status``, which moves from ``pending`` to ``running`` and then to ``completed`` or ``failed``.
 
-A ``failed`` export gives the reason in ``error``. It is not resumed, so request the export again.
+A ``failed`` export gives the reason in ``error``, or in the ``error`` of the chunk that failed. It is not resumed, so request the export again.
 
 .. seealso::
     :class:`SearchExportRead <libs.sdk.src.destiny_sdk.references.SearchExportRead>`
@@ -72,6 +72,7 @@ The SDK has no dedicated export methods yet, so this uses the :meth:`underlying 
 
 .. code-block:: python
 
+    # Requires destiny-sdk>=0.19.2
     import time
 
     import httpx2
@@ -94,13 +95,16 @@ The SDK has no dedicated export methods yet, so this uses the :meth:`underlying 
         export = SearchExportRead.model_validate(response.json())
 
     if export.status == ExportStatus.FAILED:
-        raise RuntimeError(export.error)
+        chunk_errors = [chunk.error for chunk in export.chunks if chunk.error]
+        raise RuntimeError(export.error, *chunk_errors)
 
     with open("export.jsonl", "wb") as file:
         for chunk in export.chunks:
             download = httpx2.get(str(chunk.result_url))
             download.raise_for_status()
             file.write(download.content)
+
+A large export can take longer to download than its links last. If a download is refused, poll again for new links and carry on from that chunk.
 
 
 Exporting a List of References
