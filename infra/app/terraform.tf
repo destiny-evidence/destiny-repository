@@ -100,7 +100,9 @@ provider "dnsimple" {
 }
 
 provider "sentry" {
-  token = var.sentry_auth_token
+  # The organisation is hosted in Sentry's EU region
+  base_url = "https://de.sentry.io/api/"
+  token    = var.sentry_auth_token
 }
 
 provider "honeycombio" {
