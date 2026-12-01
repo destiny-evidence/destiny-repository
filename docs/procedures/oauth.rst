@@ -41,6 +41,8 @@ Interaction with the DESTINY Repository API requires first obtaining an authenti
         Client->>API: API request with Authorization: Bearer <token>
         API-->>Client: Return requested data
 
+.. _oauth-provisioning:
+
 Provisioning
 ------------
 

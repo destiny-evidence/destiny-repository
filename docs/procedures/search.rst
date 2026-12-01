@@ -222,6 +222,7 @@ Pagination is limited to the first ``page.max_result_window`` results, currently
 10,000. The :class:`total <libs.sdk.src.destiny_sdk.search.SearchResultTotal>` counts
 all matching references exactly, including matches beyond that limit. To find how many
 pages can be reached, clamp the total to the window and divide by the page size.
+To retrieve every match, :ref:`export the search <export-procedure>`.
 
 .. _facets-procedure:
 
