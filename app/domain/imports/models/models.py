@@ -61,12 +61,12 @@ class ImportDistributionStatus(StateMachineMixin, StrEnum):
         """
         Define the allowed state transitions for distribution.
 
-        A redelivery reclaims a started or interrupted batch; EOF completes either.
+        A redelivery reclaims a started batch; the first EOF or interruption is final.
         """
         return {
             cls.PENDING: {cls.STARTED},
             cls.STARTED: {cls.STARTED, cls.INTERRUPTED, cls.COMPLETED},
-            cls.INTERRUPTED: {cls.STARTED, cls.COMPLETED},
+            cls.INTERRUPTED: set(),
             cls.COMPLETED: set(),
             cls.UNTRACKED: set(),
         }

@@ -298,7 +298,7 @@ class ImportService(GenericService[ImportAntiCorruptionService]):
     async def _complete_distribution(
         self, import_batch_id: UUID, last_processed_line: int
     ) -> None:
-        """Mark distribution completed, clearing an overlapping interruption."""
+        """Mark a started distribution completed, never overwriting an interruption."""
         await self.sql_uow.imports.batches.bulk_update_by_filter(
             filter_conditions={
                 "id": import_batch_id,
@@ -307,7 +307,6 @@ class ImportService(GenericService[ImportAntiCorruptionService]):
                 ),
             },
             distribution_status=ImportDistributionStatus.COMPLETED,
-            distribution_failure_details=None,
             distribution_last_processed_line=last_processed_line,
         )
 
