@@ -38,10 +38,13 @@ class ImportBatchStatusProjection(GenericProjection[ImportBatch]):
         ):
             import_batch.status = ImportBatchStatus.COMPLETED
 
-        # No results or nothing begun processing -> created, until distributed to EOF
-        elif not import_result_status_set or (
-            import_result_status_set == {ImportResultStatus.CREATED}
-            and import_batch.distribution_status != ImportDistributionStatus.COMPLETED
+        # Untracked with no results or nothing begun processing -> created
+        elif (
+            import_batch.distribution_status == ImportDistributionStatus.UNTRACKED
+            and (
+                not import_result_status_set
+                or import_result_status_set == {ImportResultStatus.CREATED}
+            )
         ):
             import_batch.status = ImportBatchStatus.CREATED
 
