@@ -18,6 +18,7 @@ locals {
       db_sku_name     = "GP_Standard_D2ds_v4"
 
       alerts_enabled = false
+      sentry_enabled = false
 
       db_log_retention_days         = 30
       db_logfiles_retention_days    = 3
@@ -38,6 +39,7 @@ locals {
       db_sku_name     = "GP_Standard_D2ds_v4"
 
       alerts_enabled          = true
+      sentry_enabled          = true
       db_storage_warning_pct  = 70
       db_storage_critical_pct = 85
       db_cpu_warning_pct      = 80
@@ -64,6 +66,7 @@ locals {
       db_sku_name     = "GP_Standard_D8ds_v5" # More memory -> better chance of indexes being cached in memory, improving performance
 
       alerts_enabled          = true
+      sentry_enabled          = true
       db_storage_warning_pct  = 70
       db_storage_critical_pct = 85
       db_cpu_warning_pct      = 70

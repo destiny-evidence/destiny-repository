@@ -34,6 +34,18 @@ terraform apply
 
 Some infrastructure changes request a higher default set of permissions than we've given terraform. If you hit apply errors you may need to temporarily upgrade the level of access given to Terraform Cloud.
 
+## Sentry
+
+Errors are reported to the `destiny-repository` project in the [destiny-evidence Sentry organisation](https://destiny-evidence.sentry.io/). The project, its spike protection and the spike protection Slack notification are managed in [destiny-shared-infra](https://github.com/destiny-evidence/destiny-shared-infra), as staging and production share one project. This workspace creates a DSN key per environment, passes it to the apps and jobs as `SENTRY_DSN`, and adds a Slack alert for new or regressed issues filtered to its environment. Sentry is only enabled for staging and production (`sentry_enabled` in `locals.tf`).
+
+These steps are done by hand in Sentry and aren't managed by Terraform:
+
+- The organisation and its Team plan subscription.
+- The Slack integration (Settings → Integrations → Slack). Its workspace name is the `sentry_slack_workspace_name` variable.
+- An auth token for Terraform, created from an [internal integration](https://docs.sentry.io/product/integrations/integration-platform/internal-integration/#auth-tokens) as the [provider recommends](https://registry.terraform.io/providers/jianyuan/sentry/latest/docs#authentication), with write permissions for the teams, projects and alerts Terraform manages. It is the `sentry_auth_token` variable here and in destiny-shared-infra.
+
+Each environment's alert channel is set in the `sentry_alert_slack_channel` variable, with the channel ID from the channel's details in Slack. The Sentry Slack app must be invited to private channels before it can post to them.
+
 ## Creating a new deployment of Destiny Repository
 
 This guide should be followed if you're setting up a new deployment of destiny repository from scratch.
