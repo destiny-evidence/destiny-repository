@@ -10,4 +10,5 @@
 html[data-theme="dark"] pre.mermaid,
 html[data-theme="dark"] .mermaid-container-fullscreen {
   background-color: #fff;
+  color: #333;
 }
