@@ -22,11 +22,11 @@ if TYPE_CHECKING:
 
     ExcInfo = tuple[type[BaseException], BaseException, TracebackType | None]
 
-# Keys structlog adds for its own renderers, which Sentry already records.
 # Events allowed for the same error, per process, in each window.
 MAX_REPEATS = 5
 REPEAT_WINDOW_SECONDS = 3600
 
+# Keys structlog adds for its own renderers, which Sentry already records.
 _STRUCTLOG_RESERVED_KEYS = frozenset(
     ("event", "exc_info", "level", "logger", "timestamp")
 )
@@ -101,7 +101,8 @@ class RepeatedErrorThrottle:
         """
         self._max_events = max_events
         self._window_seconds = window_seconds
-        self._windows: dict[tuple[object, ...], tuple[float, int]] = {}
+        # For each error: when its window started, and events sent in it.
+        self._counts: dict[tuple[object, ...], tuple[float, int]] = {}
         self._lock = threading.Lock()
 
     @staticmethod
@@ -130,15 +131,15 @@ class RepeatedErrorThrottle:
         key = self._key(event)
         now = time.monotonic()
         with self._lock:
-            self._windows = {
-                k: window
-                for k, window in self._windows.items()
-                if now - window[0] < self._window_seconds
+            self._counts = {
+                k: (started, count)
+                for k, (started, count) in self._counts.items()
+                if now - started < self._window_seconds
             }
-            started, count = self._windows.get(key, (now, 0))
+            started, count = self._counts.get(key, (now, 0))
             if count >= self._max_events:
                 return None
-            self._windows[key] = (started, count + 1)
+            self._counts[key] = (started, count + 1)
         return event
 
 
@@ -162,7 +163,8 @@ def configure_sentry(
     :param service_name: Tags events with the process that sent them.
     :param release: The deployed version, so Sentry shows which deploy an error
         first appeared or regressed in.
-    :param init_options: Extra options for ``sentry_sdk.init``.
+    :param init_options: Extra options for ``sentry_sdk.init``. Only tests pass
+        these, e.g. to swap in an in-memory transport.
     """
     if not dsn or sentry_sdk.get_client().is_active():
         return
