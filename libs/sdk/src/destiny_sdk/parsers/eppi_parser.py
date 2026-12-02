@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -185,18 +186,26 @@ class EPPIParser:
         except ValidationError:
             return None
 
+    def _parse_hostname(self, url: str) -> str:
+        """Return the lowercased hostname of a url, with or without a scheme."""
+        try:
+            return urlsplit(url if "://" in url else f"//{url}").hostname or ""
+        except ValueError:
+            return ""
+
     def _parse_url_to_identifier(self, url: str) -> ExternalIdentifier | None:
         """Attempt to parse an external identifier from a url string."""
         url = url.strip()
-        if "proquest" in url.lower():
+        hostname = self._parse_hostname(url=url)
+        if "proquest" in hostname:
             return self._parse_proquest_url(url=url)
 
         identifier_cls: type[ExternalIdentifier] | None = None
-        if "doi.org" in url:
+        if "doi.org" in hostname:
             identifier_cls = DOIIdentifier
-        elif "eric" in url:
+        elif "eric" in hostname:
             identifier_cls = ERICIdentifier
-        elif "openalex" in url:
+        elif "openalex" in hostname:
             identifier_cls = OpenAlexIdentifier
         else:
             return None

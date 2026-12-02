@@ -157,6 +157,28 @@ def test_proquest_url_without_docview_id_not_parsed(url: str):
     assert EPPIParser()._parse_url_to_identifier(url=url) is None  # noqa: SLF001
 
 
+@pytest.mark.parametrize(
+    ("url", "expected_type"),
+    [
+        ("eric.ed.gov/?id=ED581143", ExternalIdentifierType.ERIC),
+        ("www.proquest.com/docview/1796371666", ExternalIdentifierType.PRO_QUEST),
+        (
+            "https://www.proquest.com/scholarly-journals/american-schools/docview/1796371666",
+            ExternalIdentifierType.PRO_QUEST,
+        ),
+        ("https://example.com/american-schools", None),
+        ("https://example.com/?ref=https://doi.org/10.1080/00220973", None),
+    ],
+)
+def test_url_identifier_type_chosen_by_hostname(
+    url: str, expected_type: ExternalIdentifierType | None
+):
+    """Test that only the url hostname decides which identifier is parsed."""
+    identifier = EPPIParser()._parse_url_to_identifier(url=url)  # noqa: SLF001
+
+    assert (identifier.identifier_type if identifier else None) == expected_type
+
+
 def test_parsing_item_id_as_other_identifier():
     """Test that the ItemId is parsed as an OtherIdentifier first when enabled."""
     test_data = {
