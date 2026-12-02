@@ -276,7 +276,7 @@ class ImportService(GenericService[ImportAntiCorruptionService]):
             await self._update_import_result(
                 import_result_id=import_result.id,
                 status=ImportResultStatus.FAILED,
-                failure_details=exc.__cause__.detail,
+                failure_details=f"Entry {line_number}: {exc.__cause__.detail}",
             )
 
     @sql_unit_of_work
@@ -297,17 +297,19 @@ class ImportService(GenericService[ImportAntiCorruptionService]):
     @sql_unit_of_work
     async def _complete_distribution(
         self, import_batch_id: UUID, last_processed_line: int
-    ) -> None:
-        """Mark a started distribution completed, never overwriting an interruption."""
-        await self.sql_uow.imports.batches.bulk_update_by_filter(
-            filter_conditions={
-                "id": import_batch_id,
-                "distribution_status": ImportDistributionStatus.sources_of(
-                    ImportDistributionStatus.COMPLETED
-                ),
-            },
-            distribution_status=ImportDistributionStatus.COMPLETED,
-            distribution_last_processed_line=last_processed_line,
+    ) -> bool:
+        """Mark a started distribution completed, or return False if it was settled."""
+        return bool(
+            await self.sql_uow.imports.batches.bulk_update_by_filter(
+                filter_conditions={
+                    "id": import_batch_id,
+                    "distribution_status": ImportDistributionStatus.sources_of(
+                        ImportDistributionStatus.COMPLETED
+                    ),
+                },
+                distribution_status=ImportDistributionStatus.COMPLETED,
+                distribution_last_processed_line=last_processed_line,
+            )
         )
 
     @sql_unit_of_work
@@ -351,7 +353,13 @@ class ImportService(GenericService[ImportAntiCorruptionService]):
                 import_batch.id, progress.last_processed_line, reason
             )
             raise
-        await self._complete_distribution(import_batch.id, progress.last_processed_line)
+        if not await self._complete_distribution(
+            import_batch.id, progress.last_processed_line
+        ):
+            logger.warning(
+                "Import batch reached EOF after its distribution was settled",
+                import_batch_id=str(import_batch.id),
+            )
 
     async def _queue_lines(
         self, import_batch: ImportBatch, progress: _DistributionProgress
@@ -368,6 +376,7 @@ class ImportService(GenericService[ImportAntiCorruptionService]):
                     "attempt": rs.attempt_number,
                     "last_processed_line": progress.last_processed_line,
                     "exc": repr(rs.outcome.exception()),
+                    "cause": repr(rs.outcome.exception().__cause__),
                 },
             ),
             wait=tenacity.wait_exponential(multiplier=1, max=30),

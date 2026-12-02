@@ -387,7 +387,8 @@ class TestDistributeImportBatch:
         assert len(update_result_calls) == 1
         assert update_result_calls[0]["status"] == ImportResultStatus.FAILED
         assert (
-            update_result_calls[0]["failure_details"] == "message size limit exceeded."
+            update_result_calls[0]["failure_details"]
+            == "Entry 2: message size limit exceeded."
         )
 
 

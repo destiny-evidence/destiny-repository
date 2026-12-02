@@ -552,6 +552,7 @@ async def test_reaching_eof_does_not_overwrite_an_overlapping_interruption(
     session: AsyncSession,
     thirty_line_batch: SQLImportBatch,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Another delivery is interrupted while this one queues every line."""
     batch = thirty_line_batch
@@ -572,6 +573,7 @@ async def test_reaching_eof_does_not_overwrite_an_overlapping_interruption(
     await session.refresh(batch)
     assert batch.distribution_status == ImportDistributionStatus.INTERRUPTED
     assert batch.distribution_failure_details == "Distribution stopped after line 9."
+    assert "reached EOF after its distribution was settled" in caplog.text
 
 
 async def test_an_empty_file_completes(
