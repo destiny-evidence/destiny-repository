@@ -566,7 +566,7 @@ variable "ci_slack_webhook_url" {
 }
 
 variable "sentry_auth_token" {
-  description = "Sentry organisation auth token with project and alerts write scopes. Only needed where Sentry is enabled."
+  description = "Sentry internal integration token with project and alerts write permissions. Only needed where Sentry is enabled."
   type        = string
   sensitive   = true
   default     = null
