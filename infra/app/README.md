@@ -36,7 +36,7 @@ Some infrastructure changes request a higher default set of permissions than we'
 
 ## Sentry
 
-Errors are reported to the `destiny-repository` project in the [destiny-evidence Sentry organisation](https://destiny-evidence.sentry.io/). The project, its spike protection and the spike protection Slack notification are managed in [destiny-shared-infra](https://github.com/destiny-evidence/destiny-shared-infra), as staging and production share one project. This workspace creates a DSN key per environment, passes it to the apps and jobs as `SENTRY_DSN`, and adds a Slack alert for new or regressed issues filtered to its environment. Sentry is only enabled for staging and production (`sentry_enabled` in `locals.tf`).
+Errors are reported to the `destiny-repository` project in the [destiny-evidence Sentry organisation](https://destiny-evidence.sentry.io/). The project, its spike protection and the spike protection Slack notification are managed in [destiny-shared-infra](https://github.com/destiny-evidence/destiny-shared-infra), as all environments share one project. This workspace creates a DSN key per environment, passes it to the apps and jobs as `SENTRY_DSN`, and adds a Slack alert for new or regressed issues filtered to its environment. Sentry is enabled per environment with `sentry_enabled` in `locals.tf`.
 
 These steps are done by hand in Sentry and aren't managed by Terraform:
 

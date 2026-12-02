@@ -18,7 +18,7 @@ locals {
       db_sku_name     = "GP_Standard_D2ds_v4"
 
       alerts_enabled = false
-      sentry_enabled = false
+      sentry_enabled = true
 
       db_log_retention_days         = 30
       db_logfiles_retention_days    = 3
