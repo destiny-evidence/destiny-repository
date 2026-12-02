@@ -79,6 +79,7 @@ jobs:
         with:
           push: true
           tags: ${{vars.REGISTRY_NAME}}.azurecr.io/${{vars.APP_NAME}}:${{ steps.vars.outputs.sha_short }}
+          build-args: APP_VERSION=${{ steps.vars.outputs.sha_short }}
 
   build-ui:
     runs-on: ubuntu-latest

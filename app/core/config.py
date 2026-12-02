@@ -1,6 +1,7 @@
 """API config parsing and model."""
 
 import datetime
+import os
 import tomllib
 from enum import StrEnum, auto
 from functools import lru_cache
@@ -372,8 +373,15 @@ class TOML(BaseModel):
 
     @property
     def app_version(self) -> str:
-        """Get the application version from pyproject.toml."""
-        return self.pyproject_toml["project"]["version"]
+        """
+        Get the deployed version: the image's git SHA, or pyproject.toml's version.
+
+        The image sets APP_VERSION at build time, as pyproject.toml's version
+        isn't bumped between deploys.
+        """
+        return (
+            os.environ.get("APP_VERSION") or self.pyproject_toml["project"]["version"]
+        )
 
 
 class FeatureFlags(BaseModel):
@@ -485,6 +493,10 @@ class Settings(BaseSettings):
     azure_blob_config: AzureBlobConfig | None = None
     otel_config: OTelConfig | None = None
     otel_enabled: bool = False
+    sentry_dsn: str | None = Field(
+        default=None,
+        description="Sentry DSN. Error logs are reported to Sentry when set.",
+    )
 
     # Authentication provider selection
     auth_provider: Literal["azure", "keycloak", "both"] = Field(

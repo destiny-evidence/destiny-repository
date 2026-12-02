@@ -8,6 +8,7 @@ from app.core.azure_service_bus_broker import AzureServiceBusBroker
 from app.core.config import Environment, get_settings
 from app.core.telemetry.logger import logger_configurer
 from app.core.telemetry.otel import configure_otel
+from app.core.telemetry.sentry import configure_sentry
 from app.core.telemetry.taskiq import (
     DefaultTaskPriorityMiddleware,
     TaskiqTracingMiddleware,
@@ -55,6 +56,10 @@ if settings.otel_config and settings.otel_enabled:
         settings.trace_repr,
     )
     broker.add_middlewares(TaskiqTracingMiddleware())
+
+configure_sentry(
+    settings.sentry_dsn, settings.env, settings.app_name, settings.toml.app_version
+)
 
 
 @broker.on_event(TaskiqEvents.WORKER_STARTUP)

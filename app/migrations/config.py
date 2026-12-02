@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     db_config: DatabaseConfig
     otel_config: OTelConfig | None = None
     otel_enabled: bool = False
+    sentry_dsn: str | None = Field(
+        default=None,
+        description="Sentry DSN. Error logs are reported to Sentry when set.",
+    )
 
     env: Environment = Field(
         default=Environment.PRODUCTION,

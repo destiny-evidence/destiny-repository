@@ -10,6 +10,7 @@ from opentelemetry import trace
 from app.core.telemetry.attributes import Attributes, trace_attribute
 from app.core.telemetry.logger import get_logger, logger_configurer
 from app.core.telemetry.otel import configure_otel
+from app.core.telemetry.sentry import configure_sentry
 from app.domain.references.models.es import (
     ReferenceDocument,
     RobotAutomationPercolationDocument,
@@ -34,6 +35,10 @@ if settings.otel_config and settings.otel_enabled:
         settings.toml.app_version,
         settings.env,
     )
+
+configure_sentry(
+    settings.sentry_dsn, settings.env, settings.app_name, settings.toml.app_version
+)
 
 index_documents = {
     ReferenceDocument.Index.name: ReferenceDocument,

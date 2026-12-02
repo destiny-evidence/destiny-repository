@@ -15,6 +15,7 @@ import importlib
 from app.core.config import get_settings
 from app.core.telemetry.logger import get_logger, logger_configurer
 from app.core.telemetry.otel import configure_otel
+from app.core.telemetry.sentry import configure_sentry
 from app.persistence.blob.repository import close_blob_clients
 from app.persistence.es.client import es_manager
 from app.persistence.sql.session import db_manager
@@ -33,6 +34,10 @@ if settings.otel_config and settings.otel_enabled:
         settings.env,
         settings.trace_repr,
     )
+
+configure_sentry(
+    settings.sentry_dsn, settings.env, settings.app_name, settings.toml.app_version
+)
 
 
 async def run_task(task_path: str) -> None:

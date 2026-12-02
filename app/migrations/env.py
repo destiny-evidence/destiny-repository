@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.telemetry.logger import get_logger, logger_configurer
 from app.core.telemetry.otel import configure_otel
+from app.core.telemetry.sentry import configure_sentry
 from app.domain.imports.models.sql import *  # noqa: F403
 from app.domain.references.models.sql import *  # noqa: F403
 from app.domain.robots.models.sql import *  # noqa: F403
@@ -46,6 +47,10 @@ if settings.otel_config and settings.otel_enabled:
         settings.env,
         settings.trace_repr,
     )
+
+configure_sentry(
+    settings.sentry_dsn, settings.env, "db-migrator", settings.toml.app_version
+)
 
 # add your model's MetaData object here
 # for 'autogenerate' support

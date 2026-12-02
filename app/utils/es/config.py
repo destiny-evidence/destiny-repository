@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     es_config: ESConfig
     otel_config: OTelConfig | None = None
     otel_enabled: bool = False
+    sentry_dsn: str | None = Field(
+        default=None,
+        description="Sentry DSN. Error logs are reported to Sentry when set.",
+    )
     app_name: str
     env: Environment
     log_level: LogLevel = Field(
