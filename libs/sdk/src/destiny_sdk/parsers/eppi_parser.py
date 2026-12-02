@@ -44,6 +44,10 @@ from destiny_sdk.visibility import Visibility
 # https://data.evidence-repository.org/esea/references/019f880e-2c39-7138-a387-221808f02d98
 REFERENCE_URL_PATTERN = re.compile(r"/references/(?P<reference_id>[0-9a-fA-F-]{36})/?$")
 
+PROQUEST_DOCVIEW_PATTERN = re.compile(
+    r"proquest[.-]com\S*?/docview/(?P<proquest_id>\d+)", re.IGNORECASE
+)
+
 _REFERENCE_ID_ADAPTER: TypeAdapter[UUID] = TypeAdapter(UUID)
 
 
@@ -171,16 +175,27 @@ class EPPIParser:
         except ValidationError:
             return None
 
+    def _parse_proquest_url(self, url: str) -> ProQuestIdentifier | None:
+        """Attempt to parse a ProQuest identifier from a docview url."""
+        match = PROQUEST_DOCVIEW_PATTERN.search(url)
+        if not match:
+            return None
+        try:
+            return ProQuestIdentifier(identifier=match.group("proquest_id"))
+        except ValidationError:
+            return None
+
     def _parse_url_to_identifier(self, url: str) -> ExternalIdentifier | None:
         """Attempt to parse an external identifier from a url string."""
         url = url.strip()
+        if "proquest" in url.lower():
+            return self._parse_proquest_url(url=url)
+
         identifier_cls: type[ExternalIdentifier] | None = None
         if "doi.org" in url:
             identifier_cls = DOIIdentifier
         elif "eric" in url:
             identifier_cls = ERICIdentifier
-        elif "proquest" in url:
-            identifier_cls = ProQuestIdentifier
         elif "openalex" in url:
             identifier_cls = OpenAlexIdentifier
         else:

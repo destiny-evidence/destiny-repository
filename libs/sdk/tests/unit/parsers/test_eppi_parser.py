@@ -121,6 +121,42 @@ def test_parsing_identifiers():
     assert references[1].identifiers[0].identifier_type == ExternalIdentifierType.ERIC
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.proquest.com/docview/1796371666",
+        "http://search.proquest.com/docview/1796371666",
+        "https://search.proquest.com/docview/1796371666?accountid=14723",
+        "https://www.proquest.com/scholarly-journals/some-title/docview/1796371666/se-2",
+        "http://search.proquest.com.libraryproxy.griffith.edu.au/docview/1796371666?accountid=14543",
+        "https://search.proquest.com/docview/1796371666?accountid=14723 "
+        "https://resolver.library.uq.edu.au/?&genre=article&date=2016-01-0",
+        "https://search-proquest-com.ezphost.dur.ac.uk/docview/1796371666/fulltextPDF/29A46273E7944338PQ/1?accountid=14533",
+        "https://www.ProQuest.com/docview/1796371666",
+    ],
+)
+def test_proquest_id_extracted_from_url(url: str):
+    """Test that the ProQuest ID is extracted from a docview url."""
+    identifier = EPPIParser()._parse_url_to_identifier(url=url)  # noqa: SLF001
+
+    assert identifier is not None
+    assert identifier.identifier_type == ExternalIdentifierType.PRO_QUEST
+    assert identifier.identifier == "1796371666"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.proquest.com/openview/920bf36262446dfa2b8493b153a36b2b/1",
+        "http://media.proquest.com/media/pq/classic/doc/4288914631/fmt/ai/rep/NPDF",
+        "https://example.com/docview/1796371666",
+    ],
+)
+def test_proquest_url_without_docview_id_not_parsed(url: str):
+    """Test that ProQuest urls without a docview ID yield no identifier."""
+    assert EPPIParser()._parse_url_to_identifier(url=url) is None  # noqa: SLF001
+
+
 def test_parsing_item_id_as_other_identifier():
     """Test that the ItemId is parsed as an OtherIdentifier first when enabled."""
     test_data = {
