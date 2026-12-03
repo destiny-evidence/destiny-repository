@@ -4,6 +4,7 @@ import logging
 import os
 import subprocess
 import sys
+import uuid
 from collections.abc import Callable, Generator
 from typing import Any
 from unittest.mock import patch
@@ -206,6 +207,25 @@ class TestErrorLogs:
 
         assert transport.events == []
 
+    def test_frame_locals_are_not_sent(self, configure: Configure):
+        """Locals can hold credentials that Sentry's scrubbing doesn't recognise."""
+        transport = configure()
+        password = uuid.uuid4().hex
+
+        def connect(url: str) -> None:
+            msg = f"refused {len(url)}"
+            raise ConnectionError(msg)
+
+        try:
+            connect(f"https://elastic:{password}@es.example.com")
+        except ConnectionError:
+            logger.exception("Failed to connect")
+
+        (event,) = transport.events
+        frames = event["exception"]["values"][0]["stacktrace"]["frames"]
+        assert all("vars" not in frame for frame in frames)
+        assert password not in str(event)
+
     def test_records_reaching_other_handlers_are_unchanged(self, configure: Configure):
         """The OTel handler must still get structlog's dict and its own exc_info."""
         recorder = RecordingHandler()
@@ -327,6 +347,29 @@ class TestThrottle:
             throttle(raised_via("import_references"), {})
             assert throttle(raised_via("import_references"), {}) is None
             assert throttle(raised_via("export_references"), {}) is not None
+
+    def test_errors_raised_on_different_lines_are_counted_separately(self):
+        """Sentry groups failures from two lines of one function as two issues."""
+        throttle = RepeatedErrorThrottle(max_events=1, window_seconds=60)
+
+        def raised_at(lineno: int) -> Event:
+            event = self._event("Exception found: %s")
+            event["exception"]["values"][0]["stacktrace"] = {
+                "frames": [
+                    {
+                        "module": "app.tasks",
+                        "function": "import_references",
+                        "lineno": lineno,
+                        "in_app": True,
+                    },
+                ]
+            }
+            return event
+
+        with patch("app.core.telemetry.sentry.time.monotonic", return_value=0):
+            throttle(raised_at(10), {})
+            assert throttle(raised_at(10), {}) is None
+            assert throttle(raised_at(20), {}) is not None
 
     def test_limit_resets_after_the_window(self):
         """An error that keeps happening is reported again in the next window."""

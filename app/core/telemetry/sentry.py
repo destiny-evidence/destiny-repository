@@ -124,6 +124,7 @@ class RepeatedErrorThrottle:
             exception.get("type"),
             culprit.get("module"),
             culprit.get("function"),
+            culprit.get("lineno"),
         )
 
     def __call__(self, event: Event, _hint: Hint) -> Event | None:
@@ -187,6 +188,8 @@ def configure_sentry(
             ),
         ],
         auto_enabling_integrations=False,
+        # Frame locals can hold credentials, e.g. API keys and auth headers.
+        data_collection={"stack_frame_variables": False},
         before_send=RepeatedErrorThrottle(MAX_REPEATS, REPEAT_WINDOW_SECONDS),
         **init_options,
     )
