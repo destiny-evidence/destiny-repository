@@ -7,7 +7,7 @@ Exporting References
     :depth: 2
     :local:
 
-An export writes references to a file you can download, as JSON Lines (the default) or RIS. You can export every reference matching a search, or a list of references you name. Both run in the background: you request the export, poll until it completes, then download the result.
+An export writes references to a file you can download, as JSON Lines (the default) or RIS. You can export from a search or a list of reference IDs. Exports run in the background: you request the export, poll until it completes, then download the result.
 
 The export endpoints require :doc:`authentication <oauth>`. We recommend using the :doc:`SDK <../sdk/sdk>` to call them, though the `underlying API <https://api.evidence-repository.org/redoc#tag/exports>`_ is also available. Endpoint paths on this page are relative to the versioned API root, for example ``https://api.evidence-repository.org/v1``.
 
@@ -21,7 +21,7 @@ Limits
     "Search", "``reference.reader`` and ``reference.large_export.requester``", "1,000,000 references"
     "List of references", "``reference.reader``", "10,000 references"
 
-A search export counts its matches before it starts and is refused if they exceed your limit, rather than cut short at the limit.
+A search export counts its matches before it starts and is refused if they exceed your limit, rather than truncating at the limit.
 
 The limits, chunk size and link lifetime on this page are the current settings and may change. The `API documentation <https://api.evidence-repository.org/redoc#tag/exports>`_ always states the limits in force.
 
@@ -39,7 +39,7 @@ Exporting a Search
 Requesting
 ^^^^^^^^^^
 
-The ``POST /references/search/exports/`` endpoint accepts the same parameters as the :ref:`query string search <search-procedure>`, except ``page``, along with an ``export_format`` of ``jsonl`` (the default) or ``ris``. References are written in the order the search returns them, so ``sort`` applies.
+The ``POST /references/search/exports/`` endpoint accepts the same parameters as the :ref:`query string search <search-procedure>`, except ``page``, along with an ``export_format`` of ``jsonl`` (the default) or ``ris``.
 
 The response carries the ``id`` of the export and a ``status`` of ``pending``.
 
@@ -89,7 +89,7 @@ The SDK has no dedicated export methods yet, so this uses the :meth:`underlying 
     export = SearchExportRead.model_validate(response.json())
 
     while export.status in (ExportStatus.PENDING, ExportStatus.RUNNING):
-        time.sleep(10)
+        time.sleep(60)
         response = client.get(f"/references/search/exports/{export.id}/")
         response.raise_for_status()
         export = SearchExportRead.model_validate(response.json())
@@ -110,7 +110,7 @@ A large export can take longer to download than its links last. If a download is
 Exporting a List of References
 ------------------------------
 
-The ``POST /references/exports/`` endpoint takes a JSON array of up to 10,000 reference IDs as its body, along with the same ``export_format`` parameter. An empty list, or one naming a reference that does not exist, is rejected.
+The ``POST /references/exports/`` endpoint takes a JSON array of up to 10,000 reference IDs as its body, along with the same ``export_format`` parameter. Empty lists or non-existent IDs are rejected.
 
 Poll ``GET /references/exports/{id}/`` in the same way. This export is always a single file, given as its ``result_url``.
 
