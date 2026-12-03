@@ -9,6 +9,7 @@ Procedures and guidelines for interacting with the DESTINY repository.
 
     oauth
     search
+    exporting
     batch-importing
     requesting-batch-enhancements
     requesting-search-enhancements
