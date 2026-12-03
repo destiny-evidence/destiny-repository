@@ -6,7 +6,7 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.core.config import TOML, Environment, ESConfig, LogLevel, OTelConfig
+from app.core.config import TOML, Environment, ESConfig, LogLevel, TelemetrySettings
 
 
 class SlowlogThresholds(BaseSettings):
@@ -28,7 +28,7 @@ class SlowlogThresholds(BaseSettings):
     )
 
 
-class Settings(BaseSettings):
+class Settings(TelemetrySettings):
     """Settings model for ES operations."""
 
     model_config = SettingsConfigDict(
@@ -38,12 +38,6 @@ class Settings(BaseSettings):
     toml: TOML = TOML(toml_path=Path(__file__).joinpath("../../../..").resolve())
 
     es_config: ESConfig
-    otel_config: OTelConfig | None = None
-    otel_enabled: bool = False
-    sentry_dsn: str | None = Field(
-        default=None,
-        description="Sentry DSN. Error logs are reported to Sentry when set.",
-    )
     app_name: str
     env: Environment
     log_level: LogLevel = Field(

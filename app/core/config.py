@@ -472,7 +472,25 @@ class DedupAssessmentRecordingConfig(BaseModel):
     )
 
 
-class Settings(BaseSettings):
+class TelemetrySettings(BaseSettings):
+    """Settings for sending telemetry, shared by every process's settings."""
+
+    toml: TOML
+    env: Environment
+    otel_config: OTelConfig | None = None
+    otel_enabled: bool = False
+    sentry_dsn: str | None = Field(
+        default=None,
+        description="Sentry DSN. Error logs are reported to Sentry when set.",
+    )
+
+    @property
+    def trace_repr(self) -> str | None:
+        """Get a string representation of the config for tracing."""
+        return None
+
+
+class Settings(TelemetrySettings):
     """Settings model for API."""
 
     model_config = SettingsConfigDict(
@@ -491,12 +509,6 @@ class Settings(BaseSettings):
     db_config: DatabaseConfig
     es_config: ESConfig
     azure_blob_config: AzureBlobConfig | None = None
-    otel_config: OTelConfig | None = None
-    otel_enabled: bool = False
-    sentry_dsn: str | None = Field(
-        default=None,
-        description="Sentry DSN. Error logs are reported to Sentry when set.",
-    )
 
     # Authentication provider selection
     auth_provider: Literal["azure", "keycloak", "both"] = Field(
