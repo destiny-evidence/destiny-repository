@@ -612,7 +612,7 @@ class Settings(BaseSettings):
     )
 
     max_search_export_size: int = Field(
-        default=1_000_000,
+        default=20_000_000,
         description=(
             "Maximum number of references a search export may match, for callers "
             "entitled to large exports. Requests exceeding this are rejected."

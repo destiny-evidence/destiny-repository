@@ -18,7 +18,7 @@ Limits
     :header: "Export", "Permission", "Limit"
 
     "Search", "``reference.reader``", "10,000 references"
-    "Search", "``reference.reader`` and ``reference.large_export.requester``", "1,000,000 references"
+    "Search", "``reference.reader`` and ``reference.large_export.requester``", "20,000,000 references"
     "List of references", "``reference.reader``", "10,000 references"
 
 A search export counts its matches before it starts and is refused if they exceed your limit, rather than truncating at the limit.

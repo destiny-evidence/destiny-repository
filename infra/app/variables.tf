@@ -418,7 +418,7 @@ variable "max_single_file_search_export_size" {
 variable "max_search_export_size" {
   description = "Maximum number of references a search export may match, for callers with the large export entitlement"
   type        = number
-  default     = 1000000
+  default     = 20000000
 }
 
 variable "search_export_chunk_size" {
