@@ -64,8 +64,8 @@ class LoggerMiddleware(BaseHTTPMiddleware):
             ):
                 self.logger.warning("Client error")
             elif response.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
-                # The error is logged where it's handled, with its exception, so a
-                # second error here would alert twice for one failure.
+                # log_server_errors and the routes that raise a 5xx HTTPException
+                # log the exception themselves, so an error here would alert twice.
                 self.logger.warning("Server error")
             else:
                 self.logger.info("OK")
