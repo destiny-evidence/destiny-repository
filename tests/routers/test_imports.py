@@ -1,12 +1,14 @@
 """Defines tests for the example router."""
 
 import datetime
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid7
 
 import pytest
 import tenacity
+from asyncpg.exceptions import DeadlockDetectedError  # type: ignore[import-untyped]
 from azure.servicebus.exceptions import ServiceBusServerBusyError
 from elasticsearch import AsyncElasticsearch
 from fastapi import FastAPI, status
@@ -41,6 +43,7 @@ from app.domain.imports.models.sql import (
 from app.domain.imports.service import ImportService
 from app.domain.references import routes as references
 from app.domain.references.models.sql import ReferenceDuplicateDecision
+from app.domain.references.service import ReferenceService
 from app.tasks import broker
 
 # Use the database session in all tests to set up the database manager.
@@ -616,6 +619,95 @@ async def test_an_empty_file_completes(
     summary = (await client.get(summary_url(registered_batch))).json()
     assert registered["import_batch_status"] == ImportBatchStatus.CREATED
     assert summary["import_batch_status"] == ImportBatchStatus.COMPLETED
+
+
+async def test_an_import_out_of_retries_fails_so_its_batch_can_finish(
+    client: AsyncClient,
+    session: AsyncSession,
+    registered_batch: SQLImportBatch,
+    httpx2_mock: HTTPXMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A line still deadlocking on its last retry fails, instead of retrying forever."""
+    batch = registered_batch
+    httpx2_mock.add_response(url=batch.storage_url, text="line 1\nline 2\n")
+    monkeypatch.setattr(broker, "kick", AsyncMock())
+    await import_tasks.distribute_import_batch(batch.import_record_id, batch.id)
+    completed, deadlocked = (
+        await session.scalars(
+            select(SQLImportResult)
+            .where(SQLImportResult.import_batch_id == batch.id)
+            .order_by(SQLImportResult.id)
+        )
+    ).all()
+    completed.status = ImportResultStatus.COMPLETED
+    await session.commit()
+
+    @asynccontextmanager
+    async def no_elasticsearch() -> AsyncIterator[MagicMock]:
+        yield MagicMock()
+
+    monkeypatch.setattr(import_tasks, "get_es_unit_of_work", no_elasticsearch)
+    monkeypatch.setattr(
+        ReferenceService,
+        "ingest_reference",
+        AsyncMock(side_effect=DeadlockDetectedError("deadlock detected")),
+    )
+    await import_tasks.import_reference(deadlocked.id, "line 2", 2, remaining_retries=0)
+
+    summary = (await client.get(summary_url(batch))).json()
+    assert summary["import_batch_status"] == ImportBatchStatus.PARTIALLY_FAILED
+    assert summary["results"][ImportResultStatus.FAILED] == 1
+    assert summary["failure_details"] == ["Import still failing after all retries."]
+
+
+async def test_an_import_out_of_retries_keeps_a_result_another_delivery_completed(
+    session: AsyncSession,
+    registered_batch: SQLImportBatch,
+    httpx2_mock: HTTPXMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A delivery out of retries doesn't fail a result completed meanwhile."""
+    batch = registered_batch
+    httpx2_mock.add_response(url=batch.storage_url, text="line 1\n")
+    monkeypatch.setattr(broker, "kick", AsyncMock())
+    await import_tasks.distribute_import_batch(batch.import_record_id, batch.id)
+    result_id = await session.scalar(
+        select(SQLImportResult.id).where(SQLImportResult.import_batch_id == batch.id)
+    )
+
+    @asynccontextmanager
+    async def no_elasticsearch() -> AsyncIterator[MagicMock]:
+        yield MagicMock()
+
+    retry = ImportService.import_reference
+
+    async def completed_by_another_delivery(
+        self: ImportService, *args: object, **kwargs: object
+    ) -> object:
+        retried = await retry(self, *args, **kwargs)  # type: ignore[arg-type]
+        await session.execute(
+            update(SQLImportResult)
+            .where(SQLImportResult.id == result_id)
+            .values(status=ImportResultStatus.COMPLETED)
+        )
+        await session.commit()
+        return retried
+
+    monkeypatch.setattr(import_tasks, "get_es_unit_of_work", no_elasticsearch)
+    monkeypatch.setattr(
+        ReferenceService,
+        "ingest_reference",
+        AsyncMock(side_effect=DeadlockDetectedError("deadlock detected")),
+    )
+    monkeypatch.setattr(
+        ImportService, "import_reference", completed_by_another_delivery
+    )
+    await import_tasks.import_reference(result_id, "line 1", 1, remaining_retries=0)
+
+    result = await session.get(SQLImportResult, result_id, populate_existing=True)
+    assert result is not None
+    assert result.status == ImportResultStatus.COMPLETED
 
 
 async def test_get_import_results(

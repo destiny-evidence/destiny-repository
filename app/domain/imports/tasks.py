@@ -149,6 +149,9 @@ async def import_reference(
                 )
             else:
                 logger.error("Reference import failed on its last retry.")
+                await import_service.fail_retrying_import_result(
+                    import_result.id, "Import still failing after all retries."
+                )
             return
 
         if duplicate_decision_id:
