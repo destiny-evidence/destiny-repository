@@ -151,10 +151,8 @@ async def import_reference(
                 logger.info(
                     "No remaining retries for reference import, marking as failed."
                 )
-                await import_service.update_import_result(
-                    import_result.id,
-                    status=ImportResultStatus.FAILED,
-                    failure_details="Import still failing after all retries.",
+                await import_service.fail_retrying_import_result(
+                    import_result.id, "Import still failing after all retries."
                 )
             return
 

@@ -150,6 +150,20 @@ class ImportService(GenericService[ImportAntiCorruptionService]):
         """Update the status of an import result."""
         return await self._update_import_result(import_result_id, **kwargs)
 
+    @sql_unit_of_work
+    async def fail_retrying_import_result(
+        self, import_result_id: UUID, failure_details: str
+    ) -> None:
+        """Mark an import result failed, unless another delivery has settled it."""
+        await self.sql_uow.imports.batches.results.bulk_update_by_filter(
+            filter_conditions={
+                "id": import_result_id,
+                "status": ImportResultStatus.RETRYING,
+            },
+            status=ImportResultStatus.FAILED,
+            failure_details=failure_details,
+        )
+
     async def _update_import_result(
         self, import_result_id: UUID, **kwargs: object
     ) -> ImportResult:

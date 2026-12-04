@@ -661,6 +661,55 @@ async def test_an_import_out_of_retries_fails_so_its_batch_can_finish(
     assert summary["failure_details"] == ["Import still failing after all retries."]
 
 
+async def test_an_import_out_of_retries_keeps_a_result_another_delivery_completed(
+    session: AsyncSession,
+    registered_batch: SQLImportBatch,
+    httpx2_mock: HTTPXMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A delivery out of retries doesn't fail a result completed meanwhile."""
+    batch = registered_batch
+    httpx2_mock.add_response(url=batch.storage_url, text="line 1\n")
+    monkeypatch.setattr(broker, "kick", AsyncMock())
+    await import_tasks.distribute_import_batch(batch.import_record_id, batch.id)
+    result_id = await session.scalar(
+        select(SQLImportResult.id).where(SQLImportResult.import_batch_id == batch.id)
+    )
+
+    @asynccontextmanager
+    async def no_elasticsearch() -> AsyncIterator[MagicMock]:
+        yield MagicMock()
+
+    retry = ImportService.import_reference
+
+    async def completed_by_another_delivery(
+        self: ImportService, *args: object, **kwargs: object
+    ) -> object:
+        retried = await retry(self, *args, **kwargs)  # type: ignore[arg-type]
+        await session.execute(
+            update(SQLImportResult)
+            .where(SQLImportResult.id == result_id)
+            .values(status=ImportResultStatus.COMPLETED)
+        )
+        await session.commit()
+        return retried
+
+    monkeypatch.setattr(import_tasks, "get_es_unit_of_work", no_elasticsearch)
+    monkeypatch.setattr(
+        ReferenceService,
+        "ingest_reference",
+        AsyncMock(side_effect=DeadlockDetectedError("deadlock detected")),
+    )
+    monkeypatch.setattr(
+        ImportService, "import_reference", completed_by_another_delivery
+    )
+    await import_tasks.import_reference(result_id, "line 1", 1, remaining_retries=0)
+
+    result = await session.get(SQLImportResult, result_id, populate_existing=True)
+    assert result is not None
+    assert result.status == ImportResultStatus.COMPLETED
+
+
 async def test_get_import_results(
     client: AsyncClient, session: AsyncSession, valid_import: SQLImportRecord
 ) -> None:
