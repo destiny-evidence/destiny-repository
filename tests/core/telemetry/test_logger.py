@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import logging.config
+import re
 from collections.abc import Generator
 from unittest.mock import patch
 
@@ -161,6 +162,10 @@ class TestConsoleElasticTransport:
         assert "_search" not in written
 
 
+# Kept off the fixture's lines, which rich prints as source context.
+SYNTHETIC_API_KEY = "synthetic-api-key"
+
+
 @pytest.fixture
 def credential_in_scope_error() -> ConnectionError:
     """Raise from a frame holding a config with a synthetic API key."""
@@ -170,7 +175,7 @@ def credential_in_scope_error() -> ConnectionError:
         raise ConnectionError(msg)
 
     with pytest.raises(ConnectionError) as raised:
-        connect(ESConfig(cloud_id="synthetic-cloud", api_key="synthetic-api-key"))
+        connect(ESConfig(cloud_id="synthetic-cloud", api_key=SYNTHETIC_API_KEY))
     return raised.value
 
 
@@ -197,7 +202,7 @@ class TestExceptionRendering:
         rendered = str(exported.log_record.body)
         frames = json.loads(rendered)["exception"][0]["frames"]
         assert frames[-1]["name"] == "connect"
-        assert "synthetic-api-key" not in rendered
+        assert SYNTHETIC_API_KEY not in rendered
 
     def test_rich_console_keeps_frames_but_not_their_locals(
         self, credential_in_scope_error: ConnectionError
@@ -216,9 +221,10 @@ class TestExceptionRendering:
             "Failed to connect", exc_info=credential_in_scope_error
         )
 
-        rendered = stream.getvalue()
-        assert "in connect" in rendered
-        assert "synthetic-api-key" not in rendered
+        # Rich wraps at the console width, so a token can break across box lines.
+        flat = re.sub(r"\x1b\[[0-9;]*m|[\s│╭╮╰╯─]", "", stream.getvalue())
+        assert "inconnect" in flat
+        assert SYNTHETIC_API_KEY not in flat
 
 
 class TestUvicornAccessFilter:
