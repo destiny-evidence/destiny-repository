@@ -8,20 +8,22 @@ from opentelemetry import trace
 
 import app.run_task as run_task_module
 from app.core.telemetry.logger import format_span_context
+from tests.uow_utils import FakeUnitOfWork
 
 
 @pytest.mark.usefixtures("_span_exporter")
 def test_failing_task_logs_an_error_in_the_tasks_trace(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The failure log carries the trace id the task itself ran under."""
+    """A failure in a unit of work logs one error, under the task's own trace."""
     task_trace_ids: list[str] = []
     exception = RuntimeError("job failed")
 
     async def failing_task() -> None:
         span_context = trace.get_current_span().get_span_context()
         task_trace_ids.append(format_span_context(span_context)["trace_id"])
-        raise exception
+        async with FakeUnitOfWork():
+            raise exception
 
     fake_module = MagicMock()
     fake_module.failing_task = failing_task

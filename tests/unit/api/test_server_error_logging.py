@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 import app.api.root as root_module
 from app.core.exceptions import ParseError, VocabularyFetchError
+from tests.uow_utils import FakeUnitOfWork
 
 
 class BrandNewError(Exception):
@@ -33,7 +34,8 @@ def _client_raising(exception: Exception) -> TestClient:
 
     @app.get("/boom")
     async def boom() -> None:
-        raise exception
+        async with FakeUnitOfWork():
+            raise exception
 
     return TestClient(app, raise_server_exceptions=False)
 
@@ -50,7 +52,7 @@ def _records(caplog: pytest.LogCaptureFixture, level: int) -> list[dict]:
 def test_handled_server_error_logs_once_with_exception_and_trace(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A handled 5xx gives one error log carrying the exception and trace id."""
+    """A handled 5xx raised in a unit of work gives one error log, with a trace."""
     exception = VocabularyFetchError("https://vocab.example/x", "boom")
     client = _client_raising(exception)
 

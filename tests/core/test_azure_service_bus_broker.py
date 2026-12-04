@@ -8,6 +8,7 @@ including initialization, message sending, and delayed message delivery.
 import asyncio
 import logging
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid7
@@ -20,6 +21,7 @@ from azure.servicebus.aio import (
 )
 from azure.servicebus.amqp import AmqpAnnotatedMessage
 from azure.servicebus.exceptions import (
+    AutoLockRenewFailed,
     MessageSizeExceededError,
     ServiceBusConnectionError,
 )
@@ -764,13 +766,10 @@ def _broker_records(
     ]
 
 
-@pytest.mark.anyio
-async def test_lock_renewal_failure_logs_the_exception(
-    broker: AzureServiceBusBroker,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A failed lock renewal is an error log with the exception's stack trace."""
+async def _lock_renewal_failure_callback(
+    broker: AzureServiceBusBroker, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Any, Any]:
+    """Receive a lock-renewing message and return its failure callback and message."""
     mock_lock_renewer = AsyncMock(spec=AutoLockRenewer)
     monkeypatch.setattr(broker, "auto_lock_renewer", mock_lock_renewer)
     await broker.kick(
@@ -783,14 +782,50 @@ async def test_lock_renewal_failure_logs_the_exception(
     )
     await asyncio.wait_for(get_first_task(broker), timeout=1.0)
     (_receiver, sb_message), kwargs = mock_lock_renewer.register.call_args
-    exception = RuntimeError("lock lost")
+    return kwargs["on_lock_renew_failure"], sb_message
+
+
+@pytest.mark.anyio
+async def test_lock_renewal_failure_logs_the_underlying_stack(
+    broker: AzureServiceBusBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The error log's rendered exception has the stack of what actually failed."""
+    callback, sb_message = await _lock_renewal_failure_callback(broker, monkeypatch)
+    try:
+        raise RuntimeError  # noqa: TRY301
+    except RuntimeError as exc:
+        # Built the way the SDK's renewer builds it: wrapped, never raised.
+        failure = AutoLockRenewFailed("Failed to auto-renew lock", error=exc)
 
     with caplog.at_level(logging.INFO):
-        await kwargs["on_lock_renew_failure"](sb_message, exception)
+        await callback(sb_message, failure)
 
     [record] = _broker_records(caplog, "Lock renewal failed for message")
     assert record.levelno == logging.ERROR
-    assert _fields(record)["exc_info"] is exception
+    rendered = structlog.processors.ExceptionRenderer(
+        structlog.tracebacks.ExceptionDictTransformer()
+    )(None, "error", dict(_fields(record)))
+    [exception] = rendered["exception"]
+    assert exception["exc_type"] == "RuntimeError"
+    assert exception["frames"]
+
+
+@pytest.mark.anyio
+async def test_lock_expiry_without_an_exception_still_logs_an_error(
+    broker: AzureServiceBusBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The SDK passes no exception when a lock simply expires."""
+    callback, sb_message = await _lock_renewal_failure_callback(broker, monkeypatch)
+
+    with caplog.at_level(logging.INFO):
+        await callback(sb_message, None)
+
+    [record] = _broker_records(caplog, "Lock renewal failed for message")
+    assert record.levelno == logging.ERROR
 
 
 @pytest.mark.anyio
@@ -908,3 +943,45 @@ async def test_connection_failure_alert_resets_after_a_successful_receive(
         await _listen_until_received(broker, 3, [exception, [], exception])
 
     assert len(_broker_records(caplog, "Service Bus connection has been failing")) == 2
+
+
+@pytest.mark.anyio
+async def test_connection_failure_on_one_queue_alerts_while_another_receives(
+    broker: AzureServiceBusBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A healthy queue doesn't hide a failing one, and the log names the queue."""
+    monkeypatch.setattr(broker_module.settings, "message_broker_idle_sleep", 0)
+    monkeypatch.setattr(broker_module, "_CONNECTION_FAILURE_ALERT_SECONDS", 300)
+    # Each failure reads the clock 300 seconds after the last.
+    clock = iter(range(0, 10_000, 300))
+    monkeypatch.setattr(
+        broker_module, "time", SimpleNamespace(monotonic=lambda: next(clock))
+    )
+    assert broker.priority_receiver is not None
+    assert broker.receiver is not None
+    monkeypatch.setattr(
+        broker.priority_receiver, "receive_messages", AsyncMock(return_value=[])
+    )
+    failures = 0
+    failed_twice = asyncio.Event()
+
+    async def failing_receive(**_kwargs: object) -> list[object]:
+        nonlocal failures
+        failures += 1
+        if failures >= 2:
+            failed_twice.set()
+        raise ServiceBusConnectionError(message="socket closed")
+
+    monkeypatch.setattr(broker.receiver, "receive_messages", failing_receive)
+
+    with caplog.at_level(logging.INFO):
+        listener = asyncio.create_task(get_first_task(broker))
+        try:
+            await asyncio.wait_for(failed_twice.wait(), timeout=5)
+        finally:
+            listener.cancel()
+
+    [error] = _broker_records(caplog, "Service Bus connection has been failing")
+    assert _fields(error)["priority"] == "normal"

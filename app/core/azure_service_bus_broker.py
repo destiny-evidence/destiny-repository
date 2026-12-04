@@ -334,7 +334,9 @@ class AzureServiceBusBroker(AsyncBroker):
                     b"message_id",
                     sb_message.application_properties.get("message_id"),
                 ),
-                exc_info=exception,
+                # The SDK wraps the failure without raising the wrapper, so only the
+                # inner exception has a stack trace.
+                exc_info=getattr(exception, "inner_exception", None) or exception,
             )
             logger.info("Attempting to re-register lock renewal")
             if self.auto_lock_renewer is not None:
@@ -418,8 +420,8 @@ class AzureServiceBusBroker(AsyncBroker):
                 paused=sorted(settings.message_broker_paused_queues),
             )
 
-        connection_failing_since: float | None = None
-        connection_failure_reported = False
+        connection_failing_since: dict[str, float] = {}
+        connection_failure_reported: set[str] = set()
         while True:
             try:
                 for receiver, priority in queues:
@@ -427,8 +429,8 @@ class AzureServiceBusBroker(AsyncBroker):
                         batch = await receiver.receive_messages(
                             max_wait_time=settings.message_broker_queue_max_wait
                         )
-                    connection_failing_since = None
-                    connection_failure_reported = False
+                    connection_failing_since.pop(priority, None)
+                    connection_failure_reported.discard(priority)
                     for sb_message in batch:
                         logger.debug("Yielding %s priority message", priority)
                         yield self._build_ackable(sb_message, receiver)
@@ -439,23 +441,26 @@ class AzureServiceBusBroker(AsyncBroker):
                     await asyncio.sleep(settings.message_broker_idle_sleep)
             except ServiceBusConnectionError as exc:
                 now = time.monotonic()
-                if connection_failing_since is None:
-                    connection_failing_since = now
-                failing_seconds = now - connection_failing_since
+                failing_seconds = now - connection_failing_since.setdefault(
+                    priority, now
+                )
                 if (
-                    not connection_failure_reported
+                    priority not in connection_failure_reported
                     and failing_seconds >= _CONNECTION_FAILURE_ALERT_SECONDS
                 ):
-                    connection_failure_reported = True
+                    connection_failure_reported.add(priority)
                     _log_receive_error(
                         "Service Bus connection has been failing",
                         exc,
+                        priority=priority,
                         failing_seconds=round(failing_seconds),
                     )
                 else:
                     # Dropped connections usually recover on the next receive.
-                    logger.warning("Error receiving messages", exc_info=True)
+                    logger.warning(
+                        "Error receiving messages", priority=priority, exc_info=True
+                    )
                 await asyncio.sleep(1)
             except Exception as exc:  # noqa: BLE001
-                _log_receive_error("Error receiving messages", exc)
+                _log_receive_error("Error receiving messages", exc, priority=priority)
                 await asyncio.sleep(1)

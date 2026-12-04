@@ -7,7 +7,6 @@ from typing import Final, Self
 
 from opentelemetry import trace
 
-from app.core.exceptions import ESQueryError, IntegrityError, NotFoundError
 from app.core.telemetry.attributes import set_span_status
 from app.core.telemetry.logger import get_logger
 from app.domain.imports.repository import ImportRecordRepositoryBase
@@ -105,15 +104,9 @@ class AsyncUnitOfWorkBase(AbstractAsyncContextManager, ABC):
     ) -> None:
         """Clean up any connections and rollback if an exception has been raised."""
         if exc_value:
-            if isinstance(exc_value, IntegrityError | NotFoundError | ESQueryError):
-                # These are relatively expected exceptions that don't require a
-                # full stack trace in the logs. It can still be seen in the trace span.
-                logger.warning(
-                    "Rolling back unit of work.",
-                    exc_type=exc_type,
-                )
-            else:
-                logger.exception("Rolling back unit of work.")
+            # The exception carries on to the caller, which decides whether it's an
+            # error worth alerting on and logs it. Its stack is on the trace span.
+            logger.warning("Rolling back unit of work.", exc_type=exc_type)
             set_span_status(trace.StatusCode.ERROR, str(exc_value), exc_value)
             await self.rollback()
         else:
