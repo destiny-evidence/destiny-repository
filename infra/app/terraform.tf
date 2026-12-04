@@ -55,6 +55,11 @@ terraform {
       source  = "dnsimple/dnsimple"
       version = "2.0.1"
     }
+
+    sentry = {
+      source  = "jianyuan/sentry"
+      version = "0.16.1"
+    }
   }
 }
 
@@ -92,6 +97,10 @@ provider "elasticstack" {
 provider "dnsimple" {
   account = var.dnsimple_account_id
   token   = var.dnsimple_token
+}
+
+provider "sentry" {
+  token = var.sentry_auth_token
 }
 
 provider "honeycombio" {

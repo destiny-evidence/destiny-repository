@@ -41,10 +41,12 @@ Interaction with the DESTINY Repository API requires first obtaining an authenti
         Client->>API: API request with Authorization: Bearer <token>
         API-->>Client: Return requested data
 
+.. _oauth-provisioning:
+
 Provisioning
 ------------
 
-In order to obtain a token from the DESTINY authentication server, you will need to be enrolled in our auth server. Please reach out if you need access.
+In order to obtain a token from the DESTINY authentication server, you will need to be enrolled in our auth server. Please reach out to evidence-data-platforms@futureevidence.org if you need access.
 
 Everyone enrolled will have ``reference.reader``, but please reach out if you need additional permissions, naming the environments they apply to. You can see which permission each API resource requires in `the API documentation <https://api.evidence-repository.org/redoc>`_ - it is listed under each sub-category.
 
