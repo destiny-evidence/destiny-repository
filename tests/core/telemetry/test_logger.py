@@ -11,6 +11,11 @@ import pytest
 import structlog
 from fastapi_cli.utils.cli import get_uvicorn_log_config
 from opentelemetry import trace
+from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs.export import (
+    InMemoryLogRecordExporter,
+    SimpleLogRecordProcessor,
+)
 from opentelemetry.sdk.trace import TracerProvider
 from uvicorn.config import LOGGING_CONFIG
 
@@ -177,16 +182,19 @@ class TestExceptionRendering:
         self, credential_in_scope_error: ConnectionError
     ):
         """The OpenTelemetry body is what reaches Honeycomb."""
-        stream = io.StringIO()
+        exporter = InMemoryLogRecordExporter()
+        provider = LoggerProvider()
+        provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
         LoggerConfigurer().configure_otel_logger(
-            logging.StreamHandler(stream), LogSamplingConfig()
+            LoggingHandler(logger_provider=provider), LogSamplingConfig()
         )
 
         logging.getLogger("app.test").error(
             "Failed to connect", exc_info=credential_in_scope_error
         )
 
-        rendered = stream.getvalue()
+        (exported,) = exporter.get_finished_logs()
+        rendered = str(exported.log_record.body)
         frames = json.loads(rendered)["exception"][0]["frames"]
         assert frames[-1]["name"] == "connect"
         assert "synthetic-api-key" not in rendered
