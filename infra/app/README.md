@@ -36,7 +36,7 @@ Some infrastructure changes request a higher default set of permissions than we'
 
 ## Sentry
 
-Errors are reported to Sentry. The Sentry project is shared by all environments and managed in [destiny-shared-infra](https://github.com/destiny-evidence/destiny-shared-infra). This workspace creates a DSN key per environment, passes it to the apps and jobs as `SENTRY_DSN`, and adds a Slack alert for new or regressed issues in its environment. Sentry is enabled per environment with `sentry_enabled` in `locals.tf`.
+Errors are reported to Sentry. The Sentry project is shared by all environments and managed in [destiny-shared-infra](https://github.com/destiny-evidence/destiny-shared-infra). This workspace creates a DSN key per environment, passes it to the apps and jobs as `SENTRY_DSN`, and adds a Slack alert for new or regressed issues in its environment. Sentry is enabled per environment with `sentry_enabled` in `locals.tf`, and is off in temporary workspaces.
 
 Each environment's alert channel is set in the `sentry_alert_slack_channel` variable, with the channel ID from the channel's details in Slack. The Sentry Slack app must be invited to private channels before it can post to them.
 

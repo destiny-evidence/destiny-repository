@@ -86,8 +86,13 @@ locals {
     }
   }
 
-  # Active environment configuration (defaults to development for unknown environments)
-  env = lookup(local.environment_configs, var.environment, local.environment_configs["development"])
+  # Active environment configuration. Unknown environments are temporary workspaces,
+  # which use development's config without Sentry.
+  env = lookup(
+    local.environment_configs,
+    var.environment,
+    merge(local.environment_configs["development"], { sentry_enabled = false }),
+  )
 
   minimum_resource_tags = {
     # All these tags are required for UCL tenant compliance policies
