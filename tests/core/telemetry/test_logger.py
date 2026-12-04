@@ -217,7 +217,7 @@ class TestExceptionRendering:
         )
 
         rendered = stream.getvalue()
-        assert "connect" in rendered
+        assert "in connect" in rendered
         assert "synthetic-api-key" not in rendered
 
 
