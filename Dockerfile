@@ -40,6 +40,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         fi
 
 
+# The deployed git SHA, reported to Honeycomb and Sentry
+ARG APP_VERSION
+ENV APP_VERSION=$APP_VERSION
+
 # Place executables in the environment at the front of the path
 ENV PATH="/app/.venv/bin:$PATH"
 

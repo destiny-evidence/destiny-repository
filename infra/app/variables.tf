@@ -564,3 +564,36 @@ variable "ci_slack_webhook_url" {
   type        = string
   sensitive   = true
 }
+
+variable "sentry_auth_token" {
+  description = "Sentry internal integration token. Needed in every workspace, including temporary ones, as the Sentry provider checks it on every plan."
+  type        = string
+  sensitive   = true
+}
+
+variable "sentry_organization" {
+  description = "Slug of the Sentry organisation"
+  type        = string
+  default     = "destiny-evidence"
+}
+
+variable "sentry_project" {
+  description = "Slug of the Sentry project, created in destiny-shared-infra"
+  type        = string
+  default     = "destiny-repository"
+}
+
+variable "sentry_slack_workspace_name" {
+  description = "Name of the Slack workspace connected to Sentry through the Slack integration"
+  type        = string
+  default     = null
+}
+
+variable "sentry_alert_slack_channel" {
+  description = "Slack channel for this environment's Sentry alerts. id is the channel ID shown in Slack's channel details."
+  type = object({
+    id   = string
+    name = string
+  })
+  default = null
+}

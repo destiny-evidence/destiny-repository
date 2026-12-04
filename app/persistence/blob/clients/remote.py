@@ -53,13 +53,19 @@ class RemoteBlobStorageClient(GenericBlobStorageClient):
     ) -> AsyncGenerator[bytes, None]:
         """Yield raw byte chunks streamed from a remote URL."""
         try:
-            async with self._client.stream("GET", file.to_uri()) as response:
+            async with self._client.stream("GET", file.to_uri_with_query()) as response:
                 response.raise_for_status()
                 async for chunk in response.aiter_bytes():
                     yield chunk
         except httpx2.HTTPError as e:
-            msg = f"Failed to stream file from remote URL {file.to_uri()}: {e}"
-            raise RemoteBlobStorageError(msg) from e
+            detail = (
+                f"HTTP {e.response.status_code}"
+                if isinstance(e, httpx2.HTTPStatusError)
+                else type(e).__name__
+            )
+            msg = f"Failed to stream file from remote URL {file.to_uri()}: {detail}"
+            # httpx's own message names the signed URL, so it is not chained.
+            raise RemoteBlobStorageError(msg) from None
 
     @trace_blob_client_method(tracer)
     async def generate_signed_url(
