@@ -7,7 +7,7 @@ from taskiq_aio_pika import AioPikaBroker
 from app.core.azure_service_bus_broker import AzureServiceBusBroker
 from app.core.config import Environment, get_settings
 from app.core.telemetry.logger import logger_configurer
-from app.core.telemetry.otel import configure_otel
+from app.core.telemetry.setup import configure_telemetry
 from app.core.telemetry.taskiq import (
     DefaultTaskPriorityMiddleware,
     TaskiqTracingMiddleware,
@@ -45,15 +45,10 @@ if not isinstance(broker, InMemoryBroker):
     broker.add_middlewares(DefaultTaskPriorityMiddleware())
 
 
+configure_telemetry(settings, settings.app_name)
+
 # Add OpenTelemetry middleware to all brokers
 if settings.otel_config and settings.otel_enabled:
-    configure_otel(
-        settings.otel_config,
-        settings.app_name,
-        settings.toml.app_version,
-        settings.env,
-        settings.trace_repr,
-    )
     broker.add_middlewares(TaskiqTracingMiddleware())
 
 

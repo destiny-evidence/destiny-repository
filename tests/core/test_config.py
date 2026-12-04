@@ -1,10 +1,13 @@
 """Tests for the ESConfig model."""
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
 from app.core.config import (
     EVIDENCE_SAMPLE_DIGEST_BITS,
+    TOML,
     AzureBlobConfig,
     DedupAssessmentRecordingConfig,
     DedupCandidateScoringConfig,
@@ -162,3 +165,18 @@ def test_dedup_assessment_recording_rejects_invalid_sample_rate_bits(
     """A rate the sampler's digest cannot express is refused at configuration time."""
     with pytest.raises(ValidationError):
         DedupAssessmentRecordingConfig(evidence_sample_rate_bits=sample_rate_bits)
+
+
+def test_app_version_is_the_deployed_git_sha(monkeypatch: pytest.MonkeyPatch):
+    """Deployed images set APP_VERSION, as pyproject.toml's version isn't bumped."""
+    monkeypatch.setenv("APP_VERSION", "abc1234")
+
+    assert TOML(toml_path=Path.cwd()).app_version == "abc1234"
+
+
+def test_app_version_falls_back_to_pyproject(monkeypatch: pytest.MonkeyPatch):
+    """Local runs and tests have no APP_VERSION."""
+    monkeypatch.delenv("APP_VERSION", raising=False)
+    toml = TOML(toml_path=Path.cwd())
+
+    assert toml.app_version == toml.pyproject_toml["project"]["version"]

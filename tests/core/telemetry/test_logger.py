@@ -127,17 +127,6 @@ def _restore_uvicorn_loggers() -> Generator[None]:
         restored.disabled = disabled
 
 
-@pytest.fixture
-def _restore_logging_config() -> Generator[None]:
-    """Snapshot and restore root handlers and structlog config around a reconfigure."""
-    saved_structlog = structlog.get_config()
-    root_handlers, root_level = logging.root.handlers[:], logging.root.level
-    yield
-    logging.root.handlers[:] = root_handlers
-    logging.root.setLevel(root_level)
-    structlog.configure(**saved_structlog)
-
-
 class TestConsoleElasticTransport:
     """Tests for elastic transport noise on the console handler."""
 
