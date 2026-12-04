@@ -221,7 +221,9 @@ class LoggerConfigurer:
             [
                 filter_otel_attributes,
                 structlog.processors.ExceptionRenderer(
-                    exception_formatter=structlog.tracebacks.ExceptionDictTransformer()
+                    exception_formatter=structlog.tracebacks.ExceptionDictTransformer(
+                        show_locals=False
+                    )
                 ),
                 structlog.processors.JSONRenderer(
                     sort_keys=True,

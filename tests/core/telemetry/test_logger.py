@@ -1,6 +1,7 @@
 """Tests for the logger module."""
 
 import io
+import json
 import logging
 import logging.config
 from collections.abc import Generator
@@ -13,7 +14,7 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from uvicorn.config import LOGGING_CONFIG
 
-from app.core.config import LogLevel, LogSamplingConfig
+from app.core.config import ESConfig, LogLevel, LogSamplingConfig
 from app.core.telemetry.logger import (
     LoggerConfigurer,
     OrphanLogLevelSamplingFilter,
@@ -153,6 +154,32 @@ class TestConsoleElasticTransport:
         written = stream.getvalue()
         assert "kept this one" in written
         assert "_search" not in written
+
+
+class TestOtelExceptionRendering:
+    """Tests for exceptions rendered into the OpenTelemetry log body."""
+
+    @pytest.mark.usefixtures("_restore_logging_config")
+    def test_logged_exception_keeps_frames_but_not_their_locals(self):
+        """Frame locals can hold credentials, and their reprs are not reliably cut."""
+        stream = io.StringIO()
+        LoggerConfigurer().configure_otel_logger(
+            logging.StreamHandler(stream), LogSamplingConfig()
+        )
+
+        def connect(config: ESConfig) -> None:
+            msg = f"Could not reach {config.cloud_id}"
+            raise ConnectionError(msg)
+
+        try:
+            connect(ESConfig(cloud_id="synthetic-cloud", api_key="synthetic-api-key"))
+        except ConnectionError:
+            logging.getLogger("app.test").exception("Failed to connect")
+
+        rendered = stream.getvalue()
+        frames = json.loads(rendered)["exception"][0]["frames"]
+        assert frames[-1]["name"] == "connect"
+        assert "synthetic-api-key" not in rendered
 
 
 class TestUvicornAccessFilter:
