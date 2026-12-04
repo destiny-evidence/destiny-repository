@@ -167,7 +167,11 @@ class LoggerConfigurer:
             structlog.dev.set_exc_info
             if rich_rendering
             else structlog.processors.ExceptionRenderer(),
-            structlog.dev.ConsoleRenderer()
+            structlog.dev.ConsoleRenderer(
+                exception_formatter=structlog.dev.RichTracebackFormatter(
+                    show_locals=False
+                )
+            )
             if rich_rendering
             else structlog.processors.LogfmtRenderer(),
         ]

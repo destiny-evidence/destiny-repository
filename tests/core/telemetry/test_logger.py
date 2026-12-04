@@ -156,29 +156,60 @@ class TestConsoleElasticTransport:
         assert "_search" not in written
 
 
-class TestOtelExceptionRendering:
-    """Tests for exceptions rendered into the OpenTelemetry log body."""
+@pytest.fixture
+def credential_in_scope_error() -> ConnectionError:
+    """Raise from a frame holding a config with a synthetic API key."""
 
-    @pytest.mark.usefixtures("_restore_logging_config")
-    def test_logged_exception_keeps_frames_but_not_their_locals(self):
-        """Frame locals can hold credentials, and their reprs are not reliably cut."""
+    def connect(config: ESConfig) -> None:
+        msg = f"Could not reach {config.cloud_id}"
+        raise ConnectionError(msg)
+
+    with pytest.raises(ConnectionError) as raised:
+        connect(ESConfig(cloud_id="synthetic-cloud", api_key="synthetic-api-key"))
+    return raised.value
+
+
+@pytest.mark.usefixtures("_restore_logging_config")
+class TestExceptionRendering:
+    """Frame locals can hold credentials, and their reprs are not reliably cut."""
+
+    def test_otel_body_keeps_frames_but_not_their_locals(
+        self, credential_in_scope_error: ConnectionError
+    ):
+        """The OpenTelemetry body is what reaches Honeycomb."""
         stream = io.StringIO()
         LoggerConfigurer().configure_otel_logger(
             logging.StreamHandler(stream), LogSamplingConfig()
         )
 
-        def connect(config: ESConfig) -> None:
-            msg = f"Could not reach {config.cloud_id}"
-            raise ConnectionError(msg)
-
-        try:
-            connect(ESConfig(cloud_id="synthetic-cloud", api_key="synthetic-api-key"))
-        except ConnectionError:
-            logging.getLogger("app.test").exception("Failed to connect")
+        logging.getLogger("app.test").error(
+            "Failed to connect", exc_info=credential_in_scope_error
+        )
 
         rendered = stream.getvalue()
         frames = json.loads(rendered)["exception"][0]["frames"]
         assert frames[-1]["name"] == "connect"
+        assert "synthetic-api-key" not in rendered
+
+    def test_rich_console_keeps_frames_but_not_their_locals(
+        self, credential_in_scope_error: ConnectionError
+    ):
+        """Rich rendering runs in the local and test environments."""
+        structlog.reset_defaults()
+        LoggerConfigurer().configure_console_logger(
+            log_level=LogLevel.INFO, rich_rendering=True
+        )
+        stream = io.StringIO()
+        for handler in logging.root.handlers:
+            assert isinstance(handler, logging.StreamHandler)
+            handler.setStream(stream)
+
+        structlog.get_logger("app.test").error(
+            "Failed to connect", exc_info=credential_in_scope_error
+        )
+
+        rendered = stream.getvalue()
+        assert "connect" in rendered
         assert "synthetic-api-key" not in rendered
 
 
