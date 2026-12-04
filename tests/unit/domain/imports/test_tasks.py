@@ -1,5 +1,6 @@
 """Tests for the import tasks."""
 
+import logging
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid7
@@ -48,6 +49,22 @@ async def test_a_retried_import_stays_on_the_low_priority_queue(import_service, 
 
     assert queue.await_args.args[0] is tasks.import_reference
     assert queue.await_args.kwargs["priority"] == TaskPriority.LOW
+
+
+@pytest.mark.asyncio
+async def test_an_import_out_of_retries_logs_an_error(import_service, queue, caplog):
+    import_service.import_reference.return_value = (
+        MagicMock(status=ImportResultStatus.RETRYING),
+        None,
+    )
+
+    with caplog.at_level(logging.INFO):
+        await tasks.import_reference(uuid7(), "{}", 1, remaining_retries=0)
+
+    queue.assert_not_awaited()
+    assert [r.levelno for r in caplog.records if r.levelno >= logging.ERROR] == [
+        logging.ERROR
+    ]
 
 
 @pytest.mark.asyncio

@@ -8,6 +8,8 @@ including initialization, message sending, and delayed message delivery.
 import asyncio
 import logging
 from datetime import datetime
+from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid7
 
@@ -18,7 +20,11 @@ from azure.servicebus.aio import (
     ServiceBusClient,
 )
 from azure.servicebus.amqp import AmqpAnnotatedMessage
-from azure.servicebus.exceptions import MessageSizeExceededError
+from azure.servicebus.exceptions import (
+    AutoLockRenewFailed,
+    MessageSizeExceededError,
+    ServiceBusConnectionError,
+)
 from taskiq import BrokerMessage
 from taskiq.utils import maybe_awaitable
 
@@ -741,3 +747,241 @@ async def test_message_lifecycle_logs_at_debug(
         matching = [record for record in emitted if expected in record.message]
         assert matching, f"{expected} was not logged at all"
         assert all(record.levelno == logging.DEBUG for record in matching)
+
+
+def _fields(record: logging.LogRecord) -> dict[str, Any]:
+    """Return the structlog event dict a record carries as its message."""
+    return cast("dict[str, Any]", record.msg)
+
+
+def _broker_records(
+    caplog: pytest.LogCaptureFixture, event: str
+) -> list[logging.LogRecord]:
+    return [
+        record
+        for record in caplog.records
+        if record.name == "app.core.azure_service_bus_broker"
+        and isinstance(record.msg, dict)
+        and _fields(record)["event"] == event
+    ]
+
+
+async def _lock_renewal_failure_callback(
+    broker: AzureServiceBusBroker, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Any, Any]:
+    """Receive a lock-renewing message and return its failure callback and message."""
+    mock_lock_renewer = AsyncMock(spec=AutoLockRenewer)
+    monkeypatch.setattr(broker, "auto_lock_renewer", mock_lock_renewer)
+    await broker.kick(
+        BrokerMessage(
+            task_id="renewing",
+            task_name="renewing",
+            message=b"hi",
+            labels={"renew_lock": True},
+        )
+    )
+    await asyncio.wait_for(get_first_task(broker), timeout=1.0)
+    (_receiver, sb_message), kwargs = mock_lock_renewer.register.call_args
+    return kwargs["on_lock_renew_failure"], sb_message
+
+
+@pytest.mark.anyio
+async def test_lock_renewal_failure_logs_the_underlying_stack(
+    broker: AzureServiceBusBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The error log's rendered exception has the stack of what actually failed."""
+    callback, sb_message = await _lock_renewal_failure_callback(broker, monkeypatch)
+    try:
+        raise RuntimeError  # noqa: TRY301
+    except RuntimeError as exc:
+        # Built the way the SDK's renewer builds it: wrapped, never raised.
+        failure = AutoLockRenewFailed("Failed to auto-renew lock", error=exc)
+
+    with caplog.at_level(logging.INFO):
+        await callback(sb_message, failure)
+
+    [record] = _broker_records(caplog, "Lock renewal failed for message")
+    assert record.levelno == logging.ERROR
+    rendered = structlog.processors.ExceptionRenderer(
+        structlog.tracebacks.ExceptionDictTransformer()
+    )(None, "error", dict(_fields(record)))
+    [exception] = rendered["exception"]
+    assert exception["exc_type"] == "RuntimeError"
+    assert exception["frames"]
+
+
+@pytest.mark.anyio
+async def test_lock_expiry_without_an_exception_still_logs_an_error(
+    broker: AzureServiceBusBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The SDK passes no exception when a lock simply expires."""
+    callback, sb_message = await _lock_renewal_failure_callback(broker, monkeypatch)
+
+    with caplog.at_level(logging.INFO):
+        await callback(sb_message, None)
+
+    [record] = _broker_records(caplog, "Lock renewal failed for message")
+    assert record.levelno == logging.ERROR
+
+
+@pytest.mark.anyio
+async def test_receive_connection_error_is_a_warning(
+    broker: AzureServiceBusBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A dropped Service Bus connection is retried, so it doesn't alert."""
+    assert broker.priority_receiver is not None
+    monkeypatch.setattr(
+        broker.priority_receiver,
+        "receive_messages",
+        AsyncMock(side_effect=ServiceBusConnectionError(message="socket closed")),
+    )
+
+    with caplog.at_level(logging.INFO), pytest.raises(TimeoutError):
+        await asyncio.wait_for(get_first_task(broker), timeout=0.5)
+
+    records = _broker_records(caplog, "Error receiving messages")
+    assert records
+    assert all(record.levelno == logging.WARNING for record in records)
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("_span_exporter")
+async def test_unexpected_receive_error_is_an_error_with_a_trace(
+    broker: AzureServiceBusBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Any other receive failure alerts, with a trace id to find it by."""
+    assert broker.priority_receiver is not None
+    monkeypatch.setattr(
+        broker.priority_receiver,
+        "receive_messages",
+        AsyncMock(side_effect=RuntimeError("unexpected")),
+    )
+
+    with caplog.at_level(logging.INFO), pytest.raises(TimeoutError):
+        await asyncio.wait_for(get_first_task(broker), timeout=0.5)
+
+    records = _broker_records(caplog, "Error receiving messages")
+    assert records
+    assert all(record.levelno == logging.ERROR for record in records)
+    assert all(_fields(record).get("trace_id") for record in records)
+
+
+async def _listen_until_received(
+    broker: AzureServiceBusBroker, receives: int, results: list[object]
+) -> None:
+    """
+    Make the priority receiver return ``results`` in turn, then nothing.
+
+    Listens until it has been asked for ``receives`` batches.
+    """
+    assert broker.priority_receiver is not None
+    remaining = list(results)
+    calls = 0
+    done = asyncio.Event()
+
+    async def receive_messages(**_kwargs: object) -> list[object]:
+        nonlocal calls
+        calls += 1
+        if calls >= receives:
+            done.set()
+        result = remaining.pop(0) if remaining else []
+        if isinstance(result, Exception):
+            raise result
+        return result  # type: ignore[return-value]
+
+    broker.priority_receiver.receive_messages = receive_messages  # type: ignore[method-assign,assignment]
+    listener = asyncio.create_task(get_first_task(broker))
+    try:
+        await asyncio.wait_for(done.wait(), timeout=5)
+    finally:
+        listener.cancel()
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("_span_exporter")
+async def test_lasting_connection_failure_alerts_once(
+    broker: AzureServiceBusBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Once connection errors outlast the threshold, one error log reports it."""
+    monkeypatch.setattr(broker_module, "_CONNECTION_FAILURE_ALERT_SECONDS", 0)
+    exception = ServiceBusConnectionError(message="socket closed")
+
+    with caplog.at_level(logging.INFO):
+        await _listen_until_received(broker, 3, [exception, exception, exception])
+
+    [error] = _broker_records(caplog, "Service Bus connection has been failing")
+    assert error.levelno == logging.ERROR
+    assert _fields(error)["exc_info"] is exception
+    assert _fields(error)["trace_id"]
+    warnings = _broker_records(caplog, "Error receiving messages")
+    assert len(warnings) == 2
+    assert all(record.levelno == logging.WARNING for record in warnings)
+
+
+@pytest.mark.anyio
+async def test_connection_failure_alert_resets_after_a_successful_receive(
+    broker: AzureServiceBusBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A new outage after the connection recovers alerts again."""
+    monkeypatch.setattr(broker_module, "_CONNECTION_FAILURE_ALERT_SECONDS", 0)
+    monkeypatch.setattr(broker_module.settings, "message_broker_idle_sleep", 0)
+    exception = ServiceBusConnectionError(message="socket closed")
+
+    with caplog.at_level(logging.INFO):
+        await _listen_until_received(broker, 3, [exception, [], exception])
+
+    assert len(_broker_records(caplog, "Service Bus connection has been failing")) == 2
+
+
+@pytest.mark.anyio
+async def test_connection_failure_on_one_queue_alerts_while_another_receives(
+    broker: AzureServiceBusBroker,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A healthy queue doesn't hide a failing one, and the log names the queue."""
+    monkeypatch.setattr(broker_module.settings, "message_broker_idle_sleep", 0)
+    monkeypatch.setattr(broker_module, "_CONNECTION_FAILURE_ALERT_SECONDS", 300)
+    # Each failure reads the clock 300 seconds after the last.
+    clock = iter(range(0, 10_000, 300))
+    monkeypatch.setattr(
+        broker_module, "time", SimpleNamespace(monotonic=lambda: next(clock))
+    )
+    assert broker.priority_receiver is not None
+    assert broker.receiver is not None
+    monkeypatch.setattr(
+        broker.priority_receiver, "receive_messages", AsyncMock(return_value=[])
+    )
+    failures = 0
+    failed_twice = asyncio.Event()
+
+    async def failing_receive(**_kwargs: object) -> list[object]:
+        nonlocal failures
+        failures += 1
+        if failures >= 2:
+            failed_twice.set()
+        raise ServiceBusConnectionError(message="socket closed")
+
+    monkeypatch.setattr(broker.receiver, "receive_messages", failing_receive)
+
+    with caplog.at_level(logging.INFO):
+        listener = asyncio.create_task(get_first_task(broker))
+        try:
+            await asyncio.wait_for(failed_twice.wait(), timeout=5)
+        finally:
+            listener.cancel()
+
+    [error] = _broker_records(caplog, "Service Bus connection has been failing")
+    assert _fields(error)["priority"] == "normal"

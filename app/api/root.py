@@ -13,9 +13,11 @@ from fastapi.staticfiles import StaticFiles
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 from app.api.exception_handlers import (
+    ExceptionHandler,
     es_exception_handler,
     integrity_exception_handler,
     invalid_payload_exception_handler,
+    log_server_errors,
     not_found_exception_handler,
     parse_error_exception_handler,
     sdk_to_domain_exception_handler,
@@ -47,6 +49,17 @@ from app.system.routes import router as system_utilities_router_v1
 from app.utils.files import get_project_root
 
 logger = get_logger(__name__)
+
+EXCEPTION_HANDLERS: dict[type[Exception], ExceptionHandler] = {
+    NotFoundError: not_found_exception_handler,
+    IntegrityError: integrity_exception_handler,
+    SDKToDomainError: sdk_to_domain_exception_handler,
+    InvalidPayloadError: invalid_payload_exception_handler,
+    ESMalformedDocumentError: es_exception_handler,
+    ESQueryError: es_exception_handler,
+    ParseError: parse_error_exception_handler,
+    VocabularyFetchError: vocabulary_fetch_exception_handler,
+}
 
 
 def create_v1_router() -> APIRouter:
@@ -99,14 +112,8 @@ def register_api(
             ),
         ],
         exception_handlers={
-            NotFoundError: not_found_exception_handler,
-            IntegrityError: integrity_exception_handler,
-            SDKToDomainError: sdk_to_domain_exception_handler,
-            InvalidPayloadError: invalid_payload_exception_handler,
-            ESMalformedDocumentError: es_exception_handler,
-            ESQueryError: es_exception_handler,
-            ParseError: parse_error_exception_handler,
-            VocabularyFetchError: vocabulary_fetch_exception_handler,
+            exception: log_server_errors(handler)
+            for exception, handler in EXCEPTION_HANDLERS.items()
         },
         redoc_url=None,  # Custom definition of redoc below
         openapi_tags=[

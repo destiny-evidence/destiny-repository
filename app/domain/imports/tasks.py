@@ -148,9 +148,7 @@ async def import_reference(
                     otel_enabled=settings.otel_enabled,
                 )
             else:
-                logger.info(
-                    "No remaining retries for reference import, marking as failed."
-                )
+                logger.error("Reference import failed on its last retry.")
                 await import_service.fail_retrying_import_result(
                     import_result.id, "Import still failing after all retries."
                 )

@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
 
 from app.core.config import (
     TOML,
@@ -12,11 +12,11 @@ from app.core.config import (
     Environment,
     FeatureFlags,
     LogLevel,
-    OTelConfig,
+    TelemetrySettings,
 )
 
 
-class Settings(BaseSettings):
+class Settings(TelemetrySettings):
     """Settings model for API."""
 
     model_config = SettingsConfigDict(
@@ -28,8 +28,6 @@ class Settings(BaseSettings):
     feature_flags: FeatureFlags = FeatureFlags()
 
     db_config: DatabaseConfig
-    otel_config: OTelConfig | None = None
-    otel_enabled: bool = False
 
     env: Environment = Field(
         default=Environment.PRODUCTION,

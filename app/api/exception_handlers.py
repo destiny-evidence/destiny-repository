@@ -1,11 +1,13 @@
 """Exception handlers for the repository API."""
 
-from collections.abc import Sequence
+import functools
+from collections.abc import Callable, Coroutine, Sequence
+from typing import Any
 from uuid import UUID
 
 from fastapi import Request, status
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from app.core.exceptions import (
@@ -21,6 +23,9 @@ from app.core.exceptions import (
     SQLNotFoundError,
     VocabularyFetchError,
 )
+from app.core.telemetry.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 class APIExceptionContent(BaseModel):
@@ -35,6 +40,26 @@ class APIExceptionResponse(JSONResponse):
     def __init__(self, status_code: int, content: APIExceptionContent) -> None:
         """Initialize the response with JSON content."""
         super().__init__(status_code=status_code, content=jsonable_encoder(content))
+
+
+ExceptionHandler = Callable[[Request, Any], Coroutine[Any, Any, Response]]
+
+
+def log_server_errors(handler: ExceptionHandler) -> ExceptionHandler:
+    """Log the exception behind any response the handler turns into a 5xx."""
+
+    @functools.wraps(handler)
+    async def wrapper(request: Request, exception: Exception) -> Response:
+        response = await handler(request, exception)
+        if response.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
+            logger.error(
+                "Handled exception returned a server error",
+                status_code=response.status_code,
+                exc_info=exception,
+            )
+        return response
+
+    return wrapper
 
 
 async def not_found_exception_handler(

@@ -12,27 +12,24 @@ import argparse
 import asyncio
 import importlib
 
+from opentelemetry import trace
+
 from app.core.config import get_settings
+from app.core.telemetry.attributes import set_span_status
 from app.core.telemetry.logger import get_logger, logger_configurer
-from app.core.telemetry.otel import configure_otel
+from app.core.telemetry.setup import configure_telemetry
 from app.persistence.blob.repository import close_blob_clients
 from app.persistence.es.client import es_manager
 from app.persistence.sql.session import db_manager
 
 logger = get_logger(__name__)
+tracer = trace.get_tracer(__name__)
 settings = get_settings()
 logger_configurer.configure_console_logger(
     log_level=settings.log_level, rich_rendering=settings.running_locally
 )
 
-if settings.otel_config and settings.otel_enabled:
-    configure_otel(
-        settings.otel_config,
-        settings.app_name,
-        settings.toml.app_version,
-        settings.env,
-        settings.trace_repr,
-    )
+configure_telemetry(settings, settings.app_name)
 
 
 async def run_task(task_path: str) -> None:
@@ -49,11 +46,7 @@ async def run_task(task_path: str) -> None:
 
     module_path, task_name = task_path.rsplit(":", 1)
 
-    try:
-        module = importlib.import_module(module_path)
-    except Exception:
-        logger.exception("Failed to import module %s", module_path)
-        raise
+    module = importlib.import_module(module_path)
 
     if not hasattr(module, task_name):
         logger.error("Module %s has no attribute %s", module_path, task_name)
@@ -91,13 +84,15 @@ def main(argv: list[str] | None = None) -> int:
 
     ns = parser.parse_args(argv)
 
-    try:
-        asyncio.run(run_task(ns.task))
-    except SystemExit as e:
-        return int(e.code) if isinstance(e.code, int) else 1
-    except Exception:
-        logger.exception("Error running task %s", ns.task)
-        return 1
+    with tracer.start_as_current_span(ns.task):
+        try:
+            asyncio.run(run_task(ns.task))
+        except SystemExit as e:
+            return int(e.code) if isinstance(e.code, int) else 1
+        except Exception as exc:
+            set_span_status(trace.StatusCode.ERROR, str(exc), exc)
+            logger.exception("Error running task %s", ns.task)
+            return 1
 
     return 0
 
