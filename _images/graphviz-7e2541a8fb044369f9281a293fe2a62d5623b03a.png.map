@@ -1,0 +1,14 @@
+<map id="Entity Relationship Diagram created by erdantic" name="Entity Relationship Diagram created by erdantic">
+<area shape="rect" id="node1" title="app.domain.imports.models.models.ImportBatch
+
+Core import batch model with database and internal attributes included.
+" alt="" coords="54,279,492,579"/>
+<area shape="rect" id="node2" title="app.domain.imports.models.models.ImportRecord
+
+Core import record model with database and internal attributes included.
+" alt="" coords="636,5,1020,335"/>
+<area shape="rect" id="node3" title="app.domain.imports.models.models.ImportResult
+
+Core import result model with database attributes included.
+" alt="" coords="687,433,968,643"/>
+</map>
