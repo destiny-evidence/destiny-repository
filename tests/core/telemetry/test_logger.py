@@ -1,8 +1,10 @@
 """Tests for the logger module."""
 
 import io
+import json
 import logging
 import logging.config
+import re
 from collections.abc import Generator
 from unittest.mock import patch
 
@@ -10,10 +12,15 @@ import pytest
 import structlog
 from fastapi_cli.utils.cli import get_uvicorn_log_config
 from opentelemetry import trace
+from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs.export import (
+    InMemoryLogRecordExporter,
+    SimpleLogRecordProcessor,
+)
 from opentelemetry.sdk.trace import TracerProvider
 from uvicorn.config import LOGGING_CONFIG
 
-from app.core.config import LogLevel, LogSamplingConfig
+from app.core.config import ESConfig, LogLevel, LogSamplingConfig
 from app.core.telemetry.logger import (
     LoggerConfigurer,
     OrphanLogLevelSamplingFilter,
@@ -153,6 +160,71 @@ class TestConsoleElasticTransport:
         written = stream.getvalue()
         assert "kept this one" in written
         assert "_search" not in written
+
+
+# Kept off the fixture's lines, which rich prints as source context.
+SYNTHETIC_API_KEY = "synthetic-api-key"
+
+
+@pytest.fixture
+def credential_in_scope_error() -> ConnectionError:
+    """Raise from a frame holding a config with a synthetic API key."""
+
+    def connect(config: ESConfig) -> None:
+        msg = f"Could not reach {config.cloud_id}"
+        raise ConnectionError(msg)
+
+    with pytest.raises(ConnectionError) as raised:
+        connect(ESConfig(cloud_id="synthetic-cloud", api_key=SYNTHETIC_API_KEY))
+    return raised.value
+
+
+@pytest.mark.usefixtures("_restore_logging_config")
+class TestExceptionRendering:
+    """Frame locals can hold credentials, and their reprs are not reliably cut."""
+
+    def test_otel_body_keeps_frames_but_not_their_locals(
+        self, credential_in_scope_error: ConnectionError
+    ):
+        """The OpenTelemetry body is what reaches Honeycomb."""
+        exporter = InMemoryLogRecordExporter()
+        provider = LoggerProvider()
+        provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+        LoggerConfigurer().configure_otel_logger(
+            LoggingHandler(logger_provider=provider), LogSamplingConfig()
+        )
+
+        logging.getLogger("app.test").error(
+            "Failed to connect", exc_info=credential_in_scope_error
+        )
+
+        (exported,) = exporter.get_finished_logs()
+        rendered = str(exported.log_record.body)
+        frames = json.loads(rendered)["exception"][0]["frames"]
+        assert frames[-1]["name"] == "connect"
+        assert SYNTHETIC_API_KEY not in rendered
+
+    def test_rich_console_keeps_frames_but_not_their_locals(
+        self, credential_in_scope_error: ConnectionError
+    ):
+        """Rich rendering runs in the local and test environments."""
+        structlog.reset_defaults()
+        LoggerConfigurer().configure_console_logger(
+            log_level=LogLevel.INFO, rich_rendering=True
+        )
+        stream = io.StringIO()
+        for handler in logging.root.handlers:
+            assert isinstance(handler, logging.StreamHandler)
+            handler.setStream(stream)
+
+        structlog.get_logger("app.test").error(
+            "Failed to connect", exc_info=credential_in_scope_error
+        )
+
+        # Rich wraps at the console width, so a token can break across box lines.
+        flat = re.sub(r"\x1b\[[0-9;]*m|[\s│╭╮╰╯─]", "", stream.getvalue())
+        assert "inconnect" in flat
+        assert SYNTHETIC_API_KEY not in flat
 
 
 class TestUvicornAccessFilter:
