@@ -221,9 +221,17 @@ def test_remote_signature_stays_out_of_the_files_text():
         assert "probeSyntheticSig92" not in text
 
 
-def test_unparseable_signed_url_error_omits_the_signature():
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "https://example.com?sig=probeSyntheticSig92",
+        "ftp://example.com/papers/paper.pdf?sig=probeSyntheticSig92",
+    ],
+    ids=["malformed", "unknown-scheme"],
+)
+def test_unparseable_signed_url_error_omits_the_signature(uri: str):
     with pytest.raises(BlobStorageError) as raised:
-        BlobStorageFile.from_uri("https://example.com?sig=probeSyntheticSig92")
+        BlobStorageFile.from_uri(uri)
 
     assert "probeSyntheticSig92" not in str(raised.value)
 
