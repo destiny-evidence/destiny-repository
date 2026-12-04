@@ -4,17 +4,24 @@ Unit tests for the blob module (repository, client, models, stream).
 
 import hashlib
 import logging
+import traceback
 import types
 from io import BytesIO
 from unittest.mock import AsyncMock, patch
 
+import httpx2
 import pytest
 
 from app.core.config import AzureBlobConfig
-from app.core.exceptions import BlobSizeExceededError, BlobStorageError
+from app.core.exceptions import (
+    BlobSizeExceededError,
+    BlobStorageError,
+    RemoteBlobStorageError,
+)
 from app.persistence.blob import repository
 from app.persistence.blob.client import GenericBlobStorageClient
 from app.persistence.blob.clients.azure import AzureBlobStorageClient
+from app.persistence.blob.clients.remote import RemoteBlobStorageClient
 from app.persistence.blob.models import (
     BlobContainer,
     BlobSignedUrlType,
@@ -196,6 +203,95 @@ def test_from_uri_rejects_unknown_scheme():
 def test_from_uri_rejects_malformed():
     with pytest.raises(BlobStorageError):
         BlobStorageFile.from_uri("azure://only-two-parts")
+
+
+SIGNED_URL = (
+    "https://example.com/papers/paper.pdf"
+    "?sv=2024-01-01&se=2026-12-05&sig=probeSyntheticSig92"
+)
+
+
+def test_remote_signature_stays_out_of_the_files_text():
+    """Diagnostics are built from a file's text; a signature lets anyone fetch it."""
+    file = BlobStorageFile.from_uri(SIGNED_URL)
+
+    assert file.filename == "paper.pdf"
+    assert file.to_uri() == "https://example.com/papers/paper.pdf"
+    for text in (str(file), repr(file)):
+        assert "probeSyntheticSig92" not in text
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "https://example.com?sig=probeSyntheticSig92",
+        "ftp://example.com/papers/paper.pdf?sig=probeSyntheticSig92",
+    ],
+    ids=["malformed", "unknown-scheme"],
+)
+def test_unparseable_signed_url_error_omits_the_signature(uri: str):
+    with pytest.raises(BlobStorageError) as raised:
+        BlobStorageFile.from_uri(uri)
+
+    assert "probeSyntheticSig92" not in str(raised.value)
+
+
+def test_remote_signed_url_survives_serialisation():
+    """The fetch needs the signature, wherever the file has been since parsing."""
+    file = BlobStorageFile.from_uri(SIGNED_URL)
+
+    assert file.to_uri_with_query() == SIGNED_URL
+    assert file.model_dump(mode="json") == SIGNED_URL
+    assert BlobStorageFile.model_validate(file.model_dump(mode="json")) == file
+
+
+def _remote_client(respond) -> RemoteBlobStorageClient:
+    client = RemoteBlobStorageClient()
+    client._client = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))  # noqa: SLF001
+    return client
+
+
+def _unavailable(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(503, request=request)
+
+
+def _timed_out(request: httpx2.Request) -> httpx2.Response:
+    msg = "timed out"
+    raise httpx2.ReadTimeout(msg, request=request)
+
+
+@pytest.mark.asyncio
+async def test_remote_client_fetches_the_signed_url():
+    requested: list[str] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        requested.append(str(request.url))
+        return httpx2.Response(200, content=b"%PDF")
+
+    client = _remote_client(respond)
+    file = BlobStorageFile.from_uri(SIGNED_URL)
+
+    assert [chunk async for chunk in client.stream_chunks(file)] == [b"%PDF"]
+    assert requested == [SIGNED_URL]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("respond", "detail"), [(_unavailable, "HTTP 503"), (_timed_out, "ReadTimeout")]
+)
+async def test_remote_client_error_names_the_failure_but_not_the_signature(
+    respond, detail
+):
+    """httpx's own message and the exception chain both carry the request URL."""
+    client = _remote_client(respond)
+    file = BlobStorageFile.from_uri(SIGNED_URL)
+
+    with pytest.raises(RemoteBlobStorageError) as raised:
+        _ = [chunk async for chunk in client.stream_chunks(file)]
+
+    rendered = "".join(traceback.format_exception(raised.value))
+    assert detail in rendered
+    assert "probeSyntheticSig92" not in rendered
 
 
 class _RecordingClient(GenericBlobStorageClient):

@@ -144,6 +144,14 @@ resource "azurerm_container_app_job" "database_migrator" {
     })
   }
 
+  dynamic "secret" {
+    for_each = local.sentry_secrets
+    content {
+      name  = secret.value.name
+      value = secret.value.value
+    }
+  }
+
   template {
     container {
       image   = "mcr.microsoft.com/azuredocs/containerapps-helloworld:latest"
@@ -171,6 +179,14 @@ resource "azurerm_container_app_job" "database_migrator" {
       env {
         name        = "DB_CONFIG"
         secret_name = "db-config"
+      }
+
+      dynamic "env" {
+        for_each = local.sentry_env_vars
+        content {
+          name        = env.value.name
+          secret_name = env.value.secret_name
+        }
       }
 
       env {

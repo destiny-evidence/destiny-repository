@@ -7,6 +7,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SecretStr,
     model_serializer,
     model_validator,
 )
@@ -80,6 +81,10 @@ class BlobStorageFile(BaseModel):
         pattern=r"^[^/]*$",  # Ensure no slashes are present
         description="The name of the file in blob storage.",
     )
+    query: SecretStr | None = Field(
+        default=None,
+        description="A remote file's URL query string, which can carry a signature.",
+    )
 
     @property
     def is_remote(self) -> bool:
@@ -99,6 +104,12 @@ class BlobStorageFile(BaseModel):
         path_segment = f"{self.path}/{self.filename}" if self.path else self.filename
         return f"{self.location.value}://{self.container}/{path_segment}"
 
+    def to_uri_with_query(self) -> str:
+        """Return the URI with its query string, as needed to fetch a signed URL."""
+        if self.query is None:
+            return self.to_uri()
+        return f"{self.to_uri()}?{self.query.get_secret_value()}"
+
     @classmethod
     def from_uri(cls, uri: str) -> Self:
         """Populate the model from its URI representation."""
@@ -107,27 +118,29 @@ class BlobStorageFile(BaseModel):
     @classmethod
     def _parse_uri(cls, uri: str) -> dict[str, object]:
         """Parse a URI string into kwargs for construction."""
-        scheme, _, rest = uri.partition("://")
+        address, _, query = uri.partition("?")
+        scheme, _, rest = address.partition("://")
         parts = rest.split("/")
         if len(parts) < 2:  # noqa: PLR2004
-            msg = f"Invalid blob URI {uri!r} for BlobStorageFile."
+            msg = f"Invalid blob URI {address!r} for BlobStorageFile."
             raise BlobStorageError(msg)
         try:
             location = BlobStorageLocation(scheme)
         except ValueError as e:
-            msg = f"Invalid blob URI {uri!r}: unknown scheme {scheme!r}."
+            msg = f"Invalid blob URI {address!r}: unknown scheme {scheme!r}."
             raise BlobStorageError(msg) from e
         return {
             "location": location,
             "container": parts[0],
             "path": "/".join(parts[1:-1]),  # empty string if no path
             "filename": parts[-1],
+            "query": query or None,
         }
 
     @model_serializer(mode="plain", when_used="json")
     def _serialize_to_uri(self) -> str:
         """Serialize to a URI string when dumping in JSON mode."""
-        return self.to_uri()
+        return self.to_uri_with_query()
 
     model_config = ConfigDict(frozen=True)
 

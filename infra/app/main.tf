@@ -51,7 +51,7 @@ locals {
   auth_application_id = azuread_application.destiny_repository.client_id
   auth_login_url      = "https://login.microsoftonline.com/${var.azure_tenant_id}"
 
-  env_vars = [
+  env_vars = concat([
     {
       name  = "APP_NAME"
       value = var.app_name
@@ -186,10 +186,10 @@ locals {
       name  = "CORS_ALLOW_ORIGINS",
       value = jsonencode(local.cors_allow_origins)
     },
-  ]
+  ], local.sentry_env_vars)
 
 
-  secrets = [
+  secrets = concat([
     {
       name  = "servicebus-connection-string"
       value = local.active_servicebus_ns.default_primary_connection_string
@@ -223,7 +223,7 @@ locals {
         }
       })
     },
-  ]
+  ], local.sentry_secrets)
 }
 
 data "azurerm_container_app" "api" {
@@ -843,6 +843,14 @@ resource "azurerm_container_app_job" "es_index_migrator" {
     })
   }
 
+  dynamic "secret" {
+    for_each = local.sentry_secrets
+    content {
+      name  = secret.value.name
+      value = secret.value.value
+    }
+  }
+
   template {
     container {
       image   = "mcr.microsoft.com/azuredocs/containerapps-helloworld:latest"
@@ -874,6 +882,14 @@ resource "azurerm_container_app_job" "es_index_migrator" {
       env {
         name  = "OTEL_ENABLED"
         value = var.telemetry_enabled
+      }
+
+      dynamic "env" {
+        for_each = local.sentry_env_vars
+        content {
+          name        = env.value.name
+          secret_name = env.value.secret_name
+        }
       }
 
       env {
