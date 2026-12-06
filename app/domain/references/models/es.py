@@ -10,6 +10,7 @@ from elasticsearch.dsl import (
     InnerDoc,
     Integer,
     Keyword,
+    MetaField,
     Nested,
     Object,
     Percolator,
@@ -88,18 +89,12 @@ class AnnotationDocument(GenericNestedDocument):
     annotation_type: str = mapped_field(Keyword())
     value: bool | None = mapped_field(Boolean(required=False))
 
-    class Meta:
-        """Allow unmapped fields in the document."""
-
-        dynamic = True
-
 
 class EnhancementContentDocument(GenericNestedDocument):
     """
     Persistence model for enhancement content in Elasticsearch.
 
-    We define anything we want to explicitly index here and map as dynamic in the
-    parent document.
+    Only the fields defined here are indexed, so only they can be queried.
     """
 
     enhancement_type: EnhancementType = mapped_field(Keyword(required=True, index=True))
@@ -122,9 +117,9 @@ class EnhancementContentDocument(GenericNestedDocument):
             raise RuntimeError(msg)
 
     class Meta:
-        """Allow unmapped fields in the document."""
+        """Guessed types can conflict across references and fail a percolation."""
 
-        dynamic = True
+        dynamic = MetaField(False)  # noqa: FBT003
 
 
 class EnhancementDocument(GenericNestedDocument):
