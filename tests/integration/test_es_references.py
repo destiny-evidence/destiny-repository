@@ -546,6 +546,12 @@ async def test_robot_automation_percolation(
         percolatable_documents,
     )
 
+    assert {result.robot_id for result in results} == {
+        abstract_robot_automation.robot_id,
+        in_out_robot_automation.robot_id,
+        taxonomy_robot_automation.robot_id,
+    }
+
     # Check each robot automation
     for result in results:
         if result.robot_id == abstract_robot_automation.robot_id:
@@ -572,6 +578,90 @@ async def test_robot_automation_percolation(
         else:
             msg = f"Unexpected robot ID: {result.robot_id}"
             raise ValueError(msg)
+
+
+def _annotation_with_data(data: dict) -> dict:
+    return {
+        "enhancement_type": "annotation",
+        "annotations": [
+            {
+                "annotation_type": "boolean",
+                "scheme": "test",
+                "label": "test",
+                "value": True,
+                "data": data,
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("first_content", "second_content"),
+    [
+        pytest.param(
+            {"enhancement_type": "bibliographic", "title": "Heat and health"},
+            {"enhancement_type": "bibliographic", "title": "1911-04-06"},
+            id="date-like-title",
+        ),
+        pytest.param(
+            _annotation_with_data({"score": 1}),
+            _annotation_with_data({"score": "high"}),
+            id="number-and-string-annotation-data",
+        ),
+    ],
+)
+async def test_percolation_succeeds_when_unmapped_content_types_differ(
+    es_robot_automation_repository: RobotAutomationESRepository,
+    in_out_robot_automation: RobotAutomation,
+    first_content: dict,
+    second_content: dict,
+):
+    """Content no automation can query must not fail a multi-reference percolation."""
+    await es_robot_automation_repository.add(in_out_robot_automation)
+    await es_robot_automation_repository._client.indices.refresh(  # noqa: SLF001
+        index=es_robot_automation_repository._persistence_cls.Index.name,  # noqa: SLF001
+    )
+
+    percolatable_documents = []
+    for content in (first_content, second_content):
+        reference_id = uuid7()
+        abstract_enhancement = Enhancement(
+            id=uuid7(),
+            reference_id=reference_id,
+            content={
+                "enhancement_type": "abstract",
+                "abstract": "This is a test abstract.",
+                "process": "closed_api",
+            },
+            source="test_source",
+            visibility="public",
+        )
+        conflicting_enhancement = Enhancement(
+            id=uuid7(),
+            reference_id=reference_id,
+            content=content,
+            source="test_source",
+            visibility="public",
+        )
+        percolatable_documents.append(
+            ReferenceWithChangeset(
+                id=reference_id,
+                enhancements=[conflicting_enhancement, abstract_enhancement],
+                changeset=Reference(
+                    id=reference_id,
+                    enhancements=[conflicting_enhancement, abstract_enhancement],
+                ),
+            )
+        )
+
+    results = await es_robot_automation_repository.percolate(percolatable_documents)
+
+    assert [(result.robot_id, result.reference_ids) for result in results] == [
+        (
+            in_out_robot_automation.robot_id,
+            {document.id for document in percolatable_documents},
+        )
+    ]
 
 
 async def test_canonical_candidate_search(
