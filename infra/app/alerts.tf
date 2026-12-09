@@ -126,7 +126,7 @@ resource "azurerm_monitor_metric_alert" "db_storage_warning" {
 
   name                = "${local.name}-db-storage-warning"
   resource_group_name = azurerm_resource_group.this.name
-  scopes              = [azurerm_postgresql_flexible_server.this.id]
+  scopes              = [local.db_server_id]
   description         = "Alert when PostgreSQL storage usage exceeds ${local.env.db_storage_warning_pct}%"
   severity            = 2 # warning
   frequency           = "PT5M"
@@ -152,7 +152,7 @@ resource "azurerm_monitor_metric_alert" "db_storage_critical" {
 
   name                = "${local.name}-db-storage-critical"
   resource_group_name = azurerm_resource_group.this.name
-  scopes              = [azurerm_postgresql_flexible_server.this.id]
+  scopes              = [local.db_server_id]
   description         = "CRITICAL: PostgreSQL storage usage exceeds ${local.env.db_storage_critical_pct}%"
   severity            = 0 # critical
   frequency           = "PT1M"
@@ -178,7 +178,7 @@ resource "azurerm_monitor_metric_alert" "db_storage_rapid_increase" {
 
   name                = "${local.name}-db-storage-rapid-increase"
   resource_group_name = azurerm_resource_group.this.name
-  scopes              = [azurerm_postgresql_flexible_server.this.id]
+  scopes              = [local.db_server_id]
   description         = "Alert when PostgreSQL storage usage increases rapidly (anomaly detection)"
   severity            = 2 # warning
   frequency           = "PT5M"
@@ -207,7 +207,7 @@ resource "azurerm_monitor_metric_alert" "db_cpu_warning" {
 
   name                = "${local.name}-db-cpu-warning"
   resource_group_name = azurerm_resource_group.this.name
-  scopes              = [azurerm_postgresql_flexible_server.this.id]
+  scopes              = [local.db_server_id]
   description         = "Alert when PostgreSQL CPU usage exceeds ${local.env.db_cpu_warning_pct}%"
   severity            = 2 # warning
   frequency           = "PT5M"
@@ -233,7 +233,7 @@ resource "azurerm_monitor_metric_alert" "db_cpu_critical" {
 
   name                = "${local.name}-db-cpu-critical"
   resource_group_name = azurerm_resource_group.this.name
-  scopes              = [azurerm_postgresql_flexible_server.this.id]
+  scopes              = [local.db_server_id]
   description         = "CRITICAL: PostgreSQL CPU usage exceeds ${local.env.db_cpu_critical_pct}%"
   severity            = 0 # critical
   frequency           = "PT1M"
@@ -259,7 +259,7 @@ resource "azurerm_monitor_metric_alert" "db_memory_warning" {
 
   name                = "${local.name}-db-memory-warning"
   resource_group_name = azurerm_resource_group.this.name
-  scopes              = [azurerm_postgresql_flexible_server.this.id]
+  scopes              = [local.db_server_id]
   description         = "Alert when PostgreSQL memory usage exceeds ${local.env.db_memory_warning_pct}%"
   severity            = 2 # warning
   frequency           = "PT5M"
@@ -285,7 +285,7 @@ resource "azurerm_monitor_metric_alert" "db_memory_critical" {
 
   name                = "${local.name}-db-memory-critical"
   resource_group_name = azurerm_resource_group.this.name
-  scopes              = [azurerm_postgresql_flexible_server.this.id]
+  scopes              = [local.db_server_id]
   description         = "CRITICAL: PostgreSQL memory usage exceeds ${local.env.db_memory_critical_pct}%"
   severity            = 0 # critical
   frequency           = "PT1M"
