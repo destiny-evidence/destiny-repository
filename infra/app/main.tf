@@ -67,8 +67,8 @@ locals {
     {
       name = "DB_CONFIG",
       value = jsonencode({
-        DB_FQDN = azurerm_postgresql_flexible_server.this.fqdn
-        DB_NAME = azurerm_postgresql_flexible_server_database.this.name
+        DB_FQDN = local.db_server_fqdn
+        DB_NAME = local.db_name
         DB_USER = data.azuread_group.db_crud_group.display_name
       })
     },
