@@ -23,7 +23,7 @@ resource "azurerm_postgresql_flexible_server_database" "this" {
 }
 
 resource "azurerm_postgresql_flexible_server" "this" {
-  name                          = "${local.name}-psqlflexibleserver"
+  name                          = local.env.db_server_name
   resource_group_name           = azurerm_resource_group.this.name
   location                      = azurerm_resource_group.this.location
   version                       = "18"
@@ -42,8 +42,11 @@ resource "azurerm_postgresql_flexible_server" "this" {
     }
   }
 
-  storage_mb   = local.env.db_storage_mb
-  storage_tier = local.env.db_storage_tier
+  storage_mb         = local.env.db_storage_mb
+  storage_type       = local.env.db_storage_type
+  storage_tier       = local.env.db_storage_tier
+  storage_iops       = local.env.db_storage_iops
+  storage_throughput = local.env.db_storage_throughput
 
   sku_name = local.env.db_sku_name
 

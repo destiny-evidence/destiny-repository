@@ -11,11 +11,15 @@ locals {
 
   environment_configs = {
     development = {
-      db_storage_mb   = 32768 # 32GB
-      db_storage_tier = "P4"
-      db_backup_days  = 7
-      db_ha_enabled   = false
-      db_sku_name     = "GP_Standard_D2ds_v4"
+      db_server_name        = "${local.name}-psqlflexibleserver-v2"
+      db_storage_mb         = 32768 # 32GB
+      db_storage_type       = "PremiumV2_LRS"
+      db_storage_tier       = null
+      db_storage_iops       = 3000
+      db_storage_throughput = 125
+      db_backup_days        = 7
+      db_ha_enabled         = false
+      db_sku_name           = "GP_Standard_D2ds_v4"
 
       alerts_enabled = false
       sentry_enabled = true
@@ -32,11 +36,15 @@ locals {
     }
 
     staging = {
-      db_storage_mb   = 524288 # 512GiB
-      db_storage_tier = "P20"
-      db_backup_days  = 7
-      db_ha_enabled   = false
-      db_sku_name     = "GP_Standard_D2ds_v4"
+      db_server_name        = "${local.name}-psqlflexibleserver"
+      db_storage_mb         = 524288 # 512GiB
+      db_storage_type       = "Premium_LRS"
+      db_storage_tier       = "P20"
+      db_storage_iops       = null
+      db_storage_throughput = null
+      db_backup_days        = 7
+      db_ha_enabled         = false
+      db_sku_name           = "GP_Standard_D2ds_v4"
 
       alerts_enabled          = true
       sentry_enabled          = true
@@ -59,11 +67,15 @@ locals {
     }
 
     production = {
-      db_storage_mb   = 8388608 # 8TB
-      db_storage_tier = "P60"
-      db_backup_days  = 35
-      db_ha_enabled   = true
-      db_sku_name     = "GP_Standard_D8ds_v5" # More memory -> better chance of indexes being cached in memory, improving performance
+      db_server_name        = "${local.name}-psqlflexibleserver"
+      db_storage_mb         = 8388608 # 8TB
+      db_storage_type       = "Premium_LRS"
+      db_storage_tier       = "P60"
+      db_storage_iops       = null
+      db_storage_throughput = null
+      db_backup_days        = 35
+      db_ha_enabled         = true
+      db_sku_name           = "GP_Standard_D8ds_v5" # More memory -> better chance of indexes being cached in memory, improving performance
 
       alerts_enabled          = true
       sentry_enabled          = true
