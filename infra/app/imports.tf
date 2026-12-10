@@ -22,6 +22,12 @@ import {
 }
 
 import {
+  for_each = local.db_ssdv2_import
+  to       = azurerm_postgresql_flexible_server_configuration.ssdv2_read_only[0]
+  id       = "${local.db_ssdv2_import_server_id}/configurations/default_transaction_read_only"
+}
+
+import {
   for_each = local.env.db_ssdv2_enabled ? local.postgresql_configurations : {}
   to       = azurerm_postgresql_flexible_server_configuration.ssdv2_logging[each.key]
   id       = "${local.db_ssdv2_import_server_id}/configurations/${each.key}"

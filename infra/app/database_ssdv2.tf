@@ -1,8 +1,22 @@
 locals {
   # db_ssdv2_active picks the server the app uses; turning it off rolls back without removing the SSD v2 server.
-  db_server_id   = local.env.db_ssdv2_active ? azurerm_postgresql_flexible_server.ssdv2[0].id : azurerm_postgresql_flexible_server.this.id
-  db_server_fqdn = local.env.db_ssdv2_active ? azurerm_postgresql_flexible_server.ssdv2[0].fqdn : azurerm_postgresql_flexible_server.this.fqdn
-  db_name        = local.env.db_ssdv2_active ? azurerm_postgresql_flexible_server_database.ssdv2[0].name : azurerm_postgresql_flexible_server_database.this.name
+  db_server_id   = var.db_ssdv2_active ? azurerm_postgresql_flexible_server.ssdv2[0].id : azurerm_postgresql_flexible_server.this.id
+  db_server_fqdn = var.db_ssdv2_active ? azurerm_postgresql_flexible_server.ssdv2[0].fqdn : azurerm_postgresql_flexible_server.this.fqdn
+  db_name        = var.db_ssdv2_active ? azurerm_postgresql_flexible_server_database.ssdv2[0].name : azurerm_postgresql_flexible_server_database.this.name
+}
+
+# The server the app isn't using stays read-only, so nothing can write to both.
+resource "azurerm_postgresql_flexible_server_configuration" "read_only" {
+  name      = "default_transaction_read_only"
+  server_id = azurerm_postgresql_flexible_server.this.id
+  value     = var.db_maintenance || var.db_ssdv2_active ? "on" : "off"
+}
+
+resource "azurerm_postgresql_flexible_server_configuration" "ssdv2_read_only" {
+  count     = local.env.db_ssdv2_enabled ? 1 : 0
+  name      = "default_transaction_read_only"
+  server_id = azurerm_postgresql_flexible_server.ssdv2[0].id
+  value     = var.db_maintenance || !var.db_ssdv2_active ? "on" : "off"
 }
 
 resource "azurerm_postgresql_flexible_server" "ssdv2" {
