@@ -137,8 +137,8 @@ resource "azurerm_container_app_job" "database_migrator" {
   secret {
     name = "db-config"
     value = jsonencode({
-      DB_FQDN = azurerm_postgresql_flexible_server.this.fqdn
-      DB_NAME = azurerm_postgresql_flexible_server_database.this.name
+      DB_FQDN = local.db_server_fqdn
+      DB_NAME = local.db_name
       DB_USER = var.admin_login
       DB_PASS = var.admin_password
     })
@@ -246,7 +246,7 @@ resource "azurerm_postgresql_flexible_server_configuration" "logging" {
 
 resource "azurerm_monitor_diagnostic_setting" "postgresql" {
   name                       = "${local.name}-psql-diagnostics"
-  target_resource_id         = azurerm_postgresql_flexible_server.this.id
+  target_resource_id         = local.db_server_id
   log_analytics_workspace_id = azurerm_log_analytics_workspace.postgresql.id
 
   enabled_log {

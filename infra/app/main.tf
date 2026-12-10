@@ -67,8 +67,8 @@ locals {
     {
       name = "DB_CONFIG",
       value = jsonencode({
-        DB_FQDN = azurerm_postgresql_flexible_server.this.fqdn
-        DB_NAME = azurerm_postgresql_flexible_server_database.this.name
+        DB_FQDN = local.db_server_fqdn
+        DB_NAME = local.db_name
         DB_USER = data.azuread_group.db_crud_group.display_name
       })
     },
@@ -915,7 +915,7 @@ resource "azurerm_container_app_job" "es_index_migrator" {
 }
 
 locals {
-  scheduled_jobs = {
+  scheduled_jobs = var.db_maintenance ? {} : {
     expire_pending_enhancements = {
       cron_expression = "*/10 * * * *" # Every 10 minutes
       command         = ["python", "-m", "app.run_task", "app.domain.references.tasks:expire_and_replace_stale_pending_enhancements"]
