@@ -16,7 +16,6 @@ locals {
       db_backup_days  = 7
 
       db_ssdv2_enabled    = true
-      db_ssdv2_active     = true
       db_ssdv2_iops       = 3000
       db_ssdv2_throughput = 125
       db_ha_enabled       = false
@@ -42,7 +41,6 @@ locals {
       db_backup_days  = 7
 
       db_ssdv2_enabled    = false
-      db_ssdv2_active     = false
       db_ssdv2_iops       = null
       db_ssdv2_throughput = null
       db_ha_enabled       = false
@@ -74,7 +72,6 @@ locals {
       db_backup_days  = 35
 
       db_ssdv2_enabled    = false
-      db_ssdv2_active     = false
       db_ssdv2_iops       = null
       db_ssdv2_throughput = null
       db_ha_enabled       = true
@@ -106,7 +103,7 @@ locals {
   env = lookup(
     local.environment_configs,
     var.environment,
-    merge(local.environment_configs["development"], { sentry_enabled = false, db_ssdv2_enabled = false, db_ssdv2_active = false }),
+    merge(local.environment_configs["development"], { sentry_enabled = false, db_ssdv2_enabled = false }),
   )
 
   minimum_resource_tags = {

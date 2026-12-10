@@ -177,6 +177,23 @@ variable "paused_task_queues" {
   }
 }
 
+variable "db_maintenance" {
+  description = "Makes the active database read-only and removes the scheduled jobs. Pause the task queues first."
+  type        = bool
+  default     = false
+}
+
+variable "db_ssdv2_active" {
+  description = "Points the app, alerts and diagnostics at the SSD v2 database server. Needs db_ssdv2_enabled for the environment."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.db_ssdv2_active || local.env.db_ssdv2_enabled
+    error_message = "db_ssdv2_active needs db_ssdv2_enabled for this environment."
+  }
+}
+
 
 variable "created_by" {
   description = "Who created this infrastructure. Required tag for resource groups"
