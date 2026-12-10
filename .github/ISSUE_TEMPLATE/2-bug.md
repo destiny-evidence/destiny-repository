@@ -13,7 +13,7 @@ assignees: []
 
 ## User impact
 
-<!-- Who notices this, and how? E.g. a broken UI feature, missing or incorrect data, slowness, a failed ingest. Name the users or community affected and how often it happens. If no user notices it directly, write "None" and say what could go wrong if it isn't fixed. -->
+<!-- Who notices this, and how (e.g. UI, missing or incorrect data, slowness, failed ingest)? Roughly how many users, records or requests, and how often. This is used to set priority. -->
 
 ## Expected behavior & acceptance criteria
 
