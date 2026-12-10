@@ -15,7 +15,7 @@ locals {
       db_storage_tier = "P4"
       db_backup_days  = 7
 
-      db_ssdv2_enabled    = true
+      db_ssdv2_enabled    = false
       db_ssdv2_iops       = 3000
       db_ssdv2_throughput = 125
       db_ha_enabled       = false
