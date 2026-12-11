@@ -19,13 +19,15 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # ANALYZE samples whole pages, where one reference's enhancements sit together, so
-    # it finds far too few distinct references. A negative value is a share of the rows.
+    op.execute("SET lock_timeout = '3s'")
+    # ANALYZE's page sample finds far too few distinct references, as one reference's
+    # rows share a page. Negative means a share of the rows; production measures 0.24.
     op.execute("ALTER TABLE enhancement ALTER COLUMN reference_id SET (n_distinct = -0.24)")
-    # The supersession columns have never been analysed on production
+    # Covers the supersession columns: a new column has no statistics until analysed
     op.execute("ANALYZE enhancement (reference_id, supersedes, root_id)")
 
 
 def downgrade() -> None:
+    op.execute("SET lock_timeout = '3s'")
     op.execute("ALTER TABLE enhancement ALTER COLUMN reference_id RESET (n_distinct)")
     op.execute("ANALYZE enhancement (reference_id)")

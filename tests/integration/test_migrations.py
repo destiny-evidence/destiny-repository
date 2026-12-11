@@ -1,5 +1,6 @@
 """Test Alembic migration from 1d8078bc0a95 to 41a6980bb04e."""
 
+import asyncio
 import datetime
 from collections.abc import Sequence
 from uuid import uuid7
@@ -887,6 +888,8 @@ async def test_enhancement_planner_statistics_migration(db_at_migration: str) ->
     await run_migration(db_at_migration, "3e50ba5f95bc")
 
     async with engine.begin() as conn:
+        # The share has to outlast the next ANALYZE, as autoanalyze will run one
+        await conn.execute(sa.text("ANALYZE enhancement (reference_id)"))
         statistics = dict((await conn.execute(planner_statistics)).all())
 
     assert statistics["reference_id"] == pytest.approx(-0.24)
@@ -898,4 +901,30 @@ async def test_enhancement_planner_statistics_migration(db_at_migration: str) ->
         statistics = dict((await conn.execute(planner_statistics)).all())
 
     assert statistics["reference_id"] == pytest.approx(-2 / 6)
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("migration_id", ["4cff7b0c0931"])
+async def test_enhancement_planner_statistics_migration_lock_timeout(
+    db_at_migration: str,
+) -> None:
+    """A migration that cannot lock the table fails instead of waiting."""
+    engine = create_async_engine(db_at_migration, future=True)
+    lock_enhancement = sa.text("LOCK TABLE enhancement IN SHARE UPDATE EXCLUSIVE MODE")
+
+    async with engine.begin() as blocker:
+        await blocker.execute(lock_enhancement)
+        with pytest.raises(sa.exc.DBAPIError, match="lock timeout"):
+            async with asyncio.timeout(10):
+                await run_migration(db_at_migration, "3e50ba5f95bc")
+
+    await run_migration(db_at_migration, "3e50ba5f95bc")
+
+    async with engine.begin() as blocker:
+        await blocker.execute(lock_enhancement)
+        with pytest.raises(sa.exc.DBAPIError, match="lock timeout"):
+            async with asyncio.timeout(10):
+                await run_downgrade(db_at_migration, "4cff7b0c0931")
+
     await engine.dispose()
