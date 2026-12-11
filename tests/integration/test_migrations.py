@@ -856,3 +856,46 @@ async def test_import_batch_distribution_migration(db_at_migration: str) -> None
 
     assert stored == {existing: "untracked"}
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("migration_id", ["4cff7b0c0931"])
+async def test_enhancement_planner_statistics_migration(db_at_migration: str) -> None:
+    """The planner gets the distinct reference share and supersession statistics."""
+    engine = create_async_engine(db_at_migration, future=True)
+    now = datetime.datetime.now(datetime.UTC)
+    insert_enhancement = sa.text(
+        "INSERT INTO enhancement "
+        "(id, root_id, reference_id, visibility, source, enhancement_type, content, "
+        "created_at, updated_at) "
+        "VALUES (:id, :id, :reference_id, 'public', 'test', 'abstract', '{}', "
+        ":now, :now)"
+    )
+    planner_statistics = sa.text(
+        "SELECT attname, n_distinct FROM pg_stats WHERE tablename = 'enhancement'"
+    )
+
+    async with engine.begin() as conn:
+        for _ in range(2):
+            reference_id = await insert_reference(conn)
+            for _ in range(3):
+                await conn.execute(
+                    insert_enhancement,
+                    {"id": str(uuid7()), "reference_id": reference_id, "now": now},
+                )
+
+    await run_migration(db_at_migration, "3e50ba5f95bc")
+
+    async with engine.begin() as conn:
+        statistics = dict((await conn.execute(planner_statistics)).all())
+
+    assert statistics["reference_id"] == pytest.approx(-0.24)
+    assert {"supersedes", "root_id"} <= statistics.keys()
+
+    await run_downgrade(db_at_migration, "4cff7b0c0931")
+
+    async with engine.begin() as conn:
+        statistics = dict((await conn.execute(planner_statistics)).all())
+
+    assert statistics["reference_id"] == pytest.approx(-2 / 6)
+    await engine.dispose()
