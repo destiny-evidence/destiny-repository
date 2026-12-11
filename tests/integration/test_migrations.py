@@ -1,5 +1,6 @@
 """Test Alembic migration from 1d8078bc0a95 to 41a6980bb04e."""
 
+import asyncio
 import datetime
 from collections.abc import Sequence
 from uuid import uuid7
@@ -855,4 +856,75 @@ async def test_import_batch_distribution_migration(db_at_migration: str) -> None
             await insert_import_batch(conn, import_record_id)
 
     assert stored == {existing: "untracked"}
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("migration_id", ["4cff7b0c0931"])
+async def test_enhancement_planner_statistics_migration(db_at_migration: str) -> None:
+    """The planner gets the distinct reference share and supersession statistics."""
+    engine = create_async_engine(db_at_migration, future=True)
+    now = datetime.datetime.now(datetime.UTC)
+    insert_enhancement = sa.text(
+        "INSERT INTO enhancement "
+        "(id, root_id, reference_id, visibility, source, enhancement_type, content, "
+        "created_at, updated_at) "
+        "VALUES (:id, :id, :reference_id, 'public', 'test', 'abstract', '{}', "
+        ":now, :now)"
+    )
+    planner_statistics = sa.text(
+        "SELECT attname, n_distinct FROM pg_stats WHERE tablename = 'enhancement'"
+    )
+
+    async with engine.begin() as conn:
+        for _ in range(2):
+            reference_id = await insert_reference(conn)
+            for _ in range(3):
+                await conn.execute(
+                    insert_enhancement,
+                    {"id": str(uuid7()), "reference_id": reference_id, "now": now},
+                )
+
+    await run_migration(db_at_migration, "3e50ba5f95bc")
+
+    async with engine.begin() as conn:
+        # The share has to outlast the next ANALYZE, as autoanalyze will run one
+        await conn.execute(sa.text("ANALYZE enhancement (reference_id)"))
+        statistics = dict((await conn.execute(planner_statistics)).all())
+
+    assert statistics["reference_id"] == pytest.approx(-0.24)
+    assert {"supersedes", "root_id"} <= statistics.keys()
+
+    await run_downgrade(db_at_migration, "4cff7b0c0931")
+
+    async with engine.begin() as conn:
+        statistics = dict((await conn.execute(planner_statistics)).all())
+
+    assert statistics["reference_id"] == pytest.approx(-2 / 6)
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("migration_id", ["4cff7b0c0931"])
+async def test_enhancement_planner_statistics_migration_lock_timeout(
+    db_at_migration: str,
+) -> None:
+    """A migration that cannot lock the table fails instead of waiting."""
+    engine = create_async_engine(db_at_migration, future=True)
+    lock_enhancement = sa.text("LOCK TABLE enhancement IN SHARE UPDATE EXCLUSIVE MODE")
+
+    async with engine.begin() as blocker:
+        await blocker.execute(lock_enhancement)
+        with pytest.raises(sa.exc.DBAPIError, match="lock timeout"):
+            async with asyncio.timeout(10):
+                await run_migration(db_at_migration, "3e50ba5f95bc")
+
+    await run_migration(db_at_migration, "3e50ba5f95bc")
+
+    async with engine.begin() as blocker:
+        await blocker.execute(lock_enhancement)
+        with pytest.raises(sa.exc.DBAPIError, match="lock timeout"):
+            async with asyncio.timeout(10):
+                await run_downgrade(db_at_migration, "4cff7b0c0931")
+
     await engine.dispose()
