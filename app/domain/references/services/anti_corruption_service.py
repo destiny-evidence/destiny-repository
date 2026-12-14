@@ -498,11 +498,24 @@ class ReferenceAntiCorruptionService(GenericAntiCorruptionService):
         """Create a list of LinkedExternalIdentifier from the SDK model."""
         try:
             return [
-                IdentifierLookup.model_validate(identifier_lookup.model_dump())
+                self._canonicalize_identifier_lookup(
+                    IdentifierLookup.model_validate(identifier_lookup.model_dump())
+                )
                 for identifier_lookup in identifier_lookups_in
             ]
         except ValidationError as exception:
             raise SDKToDomainError(errors=exception.errors()) from exception
+
+    @staticmethod
+    def _canonicalize_identifier_lookup(lookup: IdentifierLookup) -> IdentifierLookup:
+        """Put a typed lookup in the form its identifier type stores."""
+        if lookup.identifier_type is None:
+            return lookup
+        try:
+            return IdentifierLookup.from_generic(lookup)
+        except ValidationError:
+            # A value invalid for its type can't be stored, so it finds no match.
+            return lookup
 
     def facet_types_from_sdk(
         self,
