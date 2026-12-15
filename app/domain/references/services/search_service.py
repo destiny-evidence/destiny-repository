@@ -50,7 +50,6 @@ class SearchService(GenericService[ReferenceAntiCorruptionService]):
     # Bounds retrieval; the exact match count is reported independently of it.
     # Paging beyond the window is an open design question (destiny-repository#842).
     MAX_RESULT_WINDOW = 10_000
-    PAGE_SIZE = 20
 
     # The terms `size` for each literal (non-scheme) axis. A token is a literal axis
     # iff `FacetType(token)` is one of these; their value sets are small and bounded.
@@ -74,8 +73,9 @@ class SearchService(GenericService[ReferenceAntiCorruptionService]):
     async def search(
         self,
         query: SearchQuery,
+        *,
+        page_size: int,
         page: int = 1,
-        page_size: int = PAGE_SIZE,
         sort: list[str] | None = None,
     ) -> ESSearchResult:
         """

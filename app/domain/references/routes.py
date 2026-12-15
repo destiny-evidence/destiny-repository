@@ -663,7 +663,7 @@ async def search_references(
             description="The number of results per page. Don't change it while "
             "paging through a search.",
         ),
-    ] = SearchService.PAGE_SIZE,
+    ] = 20,
 ) -> destiny_sdk.references.ReferenceSearchResult:
     """Search for references given a query string."""
     if (page - 1) * page_size >= SearchService.MAX_RESULT_WINDOW:

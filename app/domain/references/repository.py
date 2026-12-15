@@ -414,10 +414,10 @@ class ReferenceESRepository(
     async def search(
         self,
         query: SearchQuery,
-        page: int = 1,
-        page_size: int = 20,
-        sort: list[str] | None = None,
         *,
+        page_size: int,
+        page: int = 1,
+        sort: list[str] | None = None,
         track_total_hits: bool = False,
     ) -> ESSearchResult:
         """Search references matching ``query``; structured filters AND with q."""

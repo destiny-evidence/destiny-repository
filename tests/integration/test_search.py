@@ -888,7 +888,7 @@ async def test_relevance_sort_orders_by_score_and_can_invert(
     query = SearchQuery(query_string="title:alpha")
 
     async def search_ids(sort: list[str] | None) -> list[UUID]:
-        result = await repository.search(query, sort=sort)
+        result = await repository.search(query, page_size=20, sort=sort)
         return [hit.id for hit in result.hits]
 
     best_first = [references[label].id for label in ("high", "mid", "low")]
