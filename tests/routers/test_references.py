@@ -1041,30 +1041,37 @@ async def test_search_references_reports_the_exact_total_and_the_window(
 
 
 @pytest.mark.parametrize(
-    ("page", "expected_status"),
-    [(500, status.HTTP_200_OK), (501, status.HTTP_422_UNPROCESSABLE_CONTENT)],
+    ("params", "expected_status"),
+    [
+        ({"page": 500}, status.HTTP_200_OK),
+        ({"page": 501}, status.HTTP_422_UNPROCESSABLE_CONTENT),
+        ({"page": 334, "page_size": 30}, status.HTTP_200_OK),
+        ({"page": 335, "page_size": 30}, status.HTTP_422_UNPROCESSABLE_CONTENT),
+        ({"page_size": 100}, status.HTTP_200_OK),
+        ({"page_size": 101}, status.HTTP_422_UNPROCESSABLE_CONTENT),
+        ({"page_size": 0}, status.HTTP_422_UNPROCESSABLE_CONTENT),
+    ],
 )
 async def test_search_references_bounds_the_page_at_the_result_window(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
-    page: int,
+    params: dict[str, int],
     expected_status: int,
 ) -> None:
-    """The last reachable page is the window divided by the page size."""
-    monkeypatch.setattr(
-        ReferenceService,
-        "search_references",
-        AsyncMock(
-            return_value=ESSearchResult(
-                hits=[], total=ESSearchTotal(value=10_001, relation="eq"), page=page
-            )
-        ),
+    """Reachable pages start within the window, including a final partial page."""
+    mock_search = AsyncMock(
+        return_value=ESSearchResult(
+            hits=[], total=ESSearchTotal(value=10_001, relation="eq"), page=1
+        )
     )
+    monkeypatch.setattr(ReferenceService, "search_references", mock_search)
     response = await client.get(
-        "/v1/references/search/", params={"q": "test", "page": page}
+        "/v1/references/search/", params={"q": "test", **params}
     )
 
     assert response.status_code == expected_status
+    if expected_status == status.HTTP_200_OK:
+        assert mock_search.call_args.kwargs["page_size"] == params.get("page_size", 20)
 
 
 async def test_search_endpoints_read_the_window_at_request_time(

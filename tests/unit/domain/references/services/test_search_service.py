@@ -687,3 +687,22 @@ def test_get_result_page_publishes_the_window_not_a_page_count(
 def test_result_window_fits_within_the_es_page_ceiling() -> None:
     """Export and ID search pass the window straight in as an ES page size."""
     assert SearchService.MAX_RESULT_WINDOW <= ES_MAX_PAGE_SIZE
+
+
+@pytest.mark.parametrize(
+    ("page", "page_size", "expected_size"),
+    [(1, 20, 20), (500, 20, 20), (334, 30, 10), (2, 6_000, 4_000)],
+)
+async def test_search_cuts_the_last_page_short_at_the_window(
+    page: int, page_size: int, expected_size: int
+) -> None:
+    """A page straddling the window returns only the results inside it."""
+    service = _service(MagicMock(spec=VocabularyArtifactClient))
+    service.es_uow.references = MagicMock()  # type: ignore[union-attr]
+    service.es_uow.references.search = AsyncMock()  # type: ignore[union-attr]
+
+    await service.search(SearchQuery(query_string="*"), page=page, page_size=page_size)
+
+    kwargs = service.es_uow.references.search.call_args.kwargs  # type: ignore[union-attr]
+    assert kwargs["page"] == page
+    assert kwargs["page_size"] == expected_size

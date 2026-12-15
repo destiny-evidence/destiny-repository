@@ -653,6 +653,14 @@ class Settings(TelemetrySettings):
         ),
     )
 
+    max_search_page_size: int = Field(
+        default=100,
+        ge=1,
+        le=10_000,
+        description="Maximum number of references a caller may request per page "
+        "of search results.",
+    )
+
     default_es_indexing_chunk_size: int = Field(
         default=1000,
         description=(

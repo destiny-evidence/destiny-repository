@@ -854,6 +854,8 @@ class OAuthClient:
         sort: str | None = None,
         page: int = 1,
         timeout: int | None = None,
+        *,
+        page_size: int | None = None,
     ) -> ReferenceSearchResult:
         """
         Send a search request to the Destiny Repository API.
@@ -879,10 +881,15 @@ class OAuthClient:
         :param timeout: The timeout for the request, in seconds. If provided, this
             will override the client timeout.
         :type timeout: int | None
+        :param page_size: The number of results per page. Don't change it while
+            paging through a search.
+        :type page_size: int | None
         :return: The response from the API.
         :rtype: libs.sdk.src.destiny_sdk.references.ReferenceSearchResult
         """  # noqa: E501
         params = {"q": query, "page": page}
+        if page_size is not None:
+            params["page_size"] = page_size
         if start_year:
             params["start_year"] = start_year
         if end_year:

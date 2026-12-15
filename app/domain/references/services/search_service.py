@@ -78,11 +78,16 @@ class SearchService(GenericService[ReferenceAntiCorruptionService]):
         page_size: int = PAGE_SIZE,
         sort: list[str] | None = None,
     ) -> ESSearchResult:
-        """Search for references matching the given query specification."""
+        """
+        Search for references matching the given query specification.
+
+        A page that straddles the result window is cut short at the window.
+        """
+        offset = (page - 1) * page_size
         return await self.es_uow.references.search(
             query,
             page=page,
-            page_size=page_size,
+            page_size=min(page_size, self.MAX_RESULT_WINDOW - offset),
             sort=sort,
             track_total_hits=True,
         )

@@ -151,6 +151,10 @@ locals {
       value = var.search_export_chunk_size
     },
     {
+      name  = "MAX_SEARCH_PAGE_SIZE",
+      value = var.max_search_page_size
+    },
+    {
       name  = "SEARCH_ENHANCEMENT_SCAN_PAGE_SIZE",
       value = var.search_enhancement_scan_page_size
     },

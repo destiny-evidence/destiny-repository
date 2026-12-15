@@ -333,6 +333,25 @@ async def test_pagination(
     assert data["page"]["max_result_window"] == 10_000
 
 
+async def test_pagination_with_page_size(
+    client: AsyncClient,
+    search_references: list,  # noqa: ARG001
+) -> None:
+    """Paging at a custom size visits every match once."""
+    seen = []
+    for page, expected_count in ((1, 10), (2, 10), (3, 5)):
+        response = await client.get(
+            "/v1/references/search/",
+            params={"q": "title:Pagination", "page": page, "page_size": 10},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        assert data["page"]["count"] == expected_count
+        seen += [reference["id"] for reference in data["references"]]
+
+    assert len(seen) == len(set(seen)) == 25
+
+
 async def test_exact_search_totals_above_result_window(
     client: AsyncClient,
     es_client: AsyncElasticsearch,

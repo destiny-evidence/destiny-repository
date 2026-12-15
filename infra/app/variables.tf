@@ -427,6 +427,12 @@ variable "search_export_chunk_size" {
   default     = 1000
 }
 
+variable "max_search_page_size" {
+  description = "Maximum number of references a caller may request per page of search results"
+  type        = number
+  default     = 100
+}
+
 variable "expire_pending_enhancements_batch_size" {
   description = "Maximum number of stale pending enhancements expired and replaced by a single run of the expire_pending_enhancements job"
   type        = number
