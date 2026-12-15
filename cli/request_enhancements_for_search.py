@@ -7,6 +7,7 @@ polls until the search has finished requesting them.
 """
 
 # ruff: noqa: T201
+import datetime
 import sys
 import time
 from uuid import UUID
@@ -25,6 +26,7 @@ def _print_progress(status: SearchEnhancementRequestRead) -> None:
     """Print a one-line snapshot of a search enhancement request's progress."""
     matched = status.n_matched if status.n_matched is not None else "?"
     print(
+        f"{datetime.datetime.now(datetime.UTC):%H:%M:%S} "
         f"search_status={status.search_status} "
         f"({status.n_enhancements_requested} of {matched} requested) | "
         f"request_status={status.request_status} {status.enhancement_status_counts}"
@@ -35,12 +37,13 @@ def poll_until_search_complete(
     client: OAuthClient,
     request_id: UUID,
     poll_interval: float = 30,
+    timeout: int = 120,
 ) -> SearchEnhancementRequestRead:
     """Poll until the search phase stops progressing (all requested, or failed)."""
     print(f"Polling search enhancement request {request_id}...")
     terminal = EnhancementRequestSearchStatus.get_terminal_statuses()
     while True:
-        status = client.get_search_enhancement_request(request_id)
+        status = client.get_search_enhancement_request(request_id, timeout=timeout)
         _print_progress(status)
         if status.search_status in terminal:
             return status
@@ -55,6 +58,7 @@ def request_enhancements(  # noqa: PLR0913
     *,
     dry_run: bool = False,
     poll_interval: float = 30,
+    timeout: int = 120,
 ) -> None:
     """Trigger an enhancement request for references matching a search query."""
     if dry_run:
@@ -62,7 +66,7 @@ def request_enhancements(  # noqa: PLR0913
             robot_id=robot_id,
             search_query=query,
             source=source,
-            timeout=60,
+            timeout=300,
             dry_run=True,
         )
         print(
@@ -81,7 +85,7 @@ def request_enhancements(  # noqa: PLR0913
         f"(search_status={request.search_status})."
     )
 
-    status = poll_until_search_complete(client, request.id, poll_interval)
+    status = poll_until_search_complete(client, request.id, poll_interval, timeout)
     if status.search_status is EnhancementRequestSearchStatus.FAILED:
         print(f"Search failed: {status.error}")
         sys.exit(1)
@@ -100,20 +104,22 @@ def argument_parser() -> ApiArgumentParser:
         )
     )
     parser.add_argument(
+        "--request-id",
+        type=UUID,
+        help="Resume polling an existing search enhancement request instead.",
+    )
+    parser.add_argument(
         "-q",
         "--query",
-        required=True,
         help="Lucene search query (e.g. 'annotations:\"domain-inclusion/hpv\"').",
     )
     parser.add_argument(
         "--robot-id",
         type=UUID,
-        required=True,
         help="ID of the robot to handle the enhancement.",
     )
     parser.add_argument(
         "--source",
-        required=True,
         help="Source identifier for the enhancement request.",
     )
     parser.add_argument(
@@ -127,15 +133,31 @@ def argument_parser() -> ApiArgumentParser:
         default=30,
         help="Seconds to wait between search status checks (default 30).",
     )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=120,
+        help="Seconds to wait for each status check to respond (default 120).",
+    )
     return parser
 
 
 if __name__ == "__main__":
     parser = argument_parser()
     args = parser.parse_args()
+    if not args.request_id and not (args.query and args.robot_id and args.source):
+        parser.error("--query, --robot-id and --source are required")
 
     try:
         with args.client:
+            if args.request_id:
+                poll_until_search_complete(
+                    args.oauth_client,
+                    args.request_id,
+                    args.poll_interval,
+                    args.timeout,
+                )
+                sys.exit(0)
             request_enhancements(
                 client=args.oauth_client,
                 query=args.query,
@@ -143,6 +165,7 @@ if __name__ == "__main__":
                 source=args.source,
                 dry_run=args.dry_run,
                 poll_interval=args.poll_interval,
+                timeout=args.timeout,
             )
     except httpx2.HTTPError as exc:
         print(f"Enhancement request failed: {exc}")
