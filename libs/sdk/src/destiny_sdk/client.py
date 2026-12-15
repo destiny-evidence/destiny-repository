@@ -851,10 +851,13 @@ class OAuthClient:
         end_year: int | None = None,
         annotations: list[str | AnnotationFilter] | None = None,
         concepts: list[str | Collection[str]] | None = None,
-        sort: str | None = None,
+        sort: str | list[str] | None = None,
         page: int = 1,
         timeout: int | None = None,
         *,
+        countries: list[str | Collection[str]] | None = None,
+        country_wb_regions: list[str | Collection[str]] | None = None,
+        country_wb_income_groups: list[str | Collection[str]] | None = None,
         page_size: int | None = None,
     ) -> ReferenceSearchResult:
         """
@@ -874,13 +877,23 @@ class OAuthClient:
             with the others. Pass a single URI string for a single match, or a
             collection of URIs to OR them within a single filter.
         :type concepts: list[str | collections.abc.Collection[str]] | None
-        :param sort: The sort order for the results.
-        :type sort: str | None
+        :param sort: The field or fields to sort the results by, applied in order.
+        :type sort: str | list[str] | None
         :param page: The page number of results to retrieve.
         :type page: int
         :param timeout: The timeout for the request, in seconds. If provided, this
             will override the client timeout.
         :type timeout: int | None
+        :param countries: A list of country filters, as ISO 3166-1 alpha-2 codes.
+            Each entry ANDs with the others; pass a collection of codes to OR them.
+        :type countries: list[str | collections.abc.Collection[str]] | None
+        :param country_wb_regions: A list of World Bank region filters. Each entry
+            ANDs with the others; pass a collection of region IDs to OR them.
+        :type country_wb_regions: list[str | collections.abc.Collection[str]] | None
+        :param country_wb_income_groups: A list of World Bank income group filters.
+            Each entry ANDs with the others; pass a collection of group IDs to OR
+            them.
+        :type country_wb_income_groups: list[str | collections.abc.Collection[str]] | None
         :param page_size: The number of results per page. Don't change it while
             paging through a search.
         :type page_size: int | None
@@ -896,11 +909,17 @@ class OAuthClient:
             params["end_year"] = end_year
         if annotations:
             params["annotation"] = [str(annotation) for annotation in annotations]
-        if concepts:
-            params["concept"] = [
-                concept if isinstance(concept, str) else ",".join(concept)
-                for concept in concepts
-            ]
+        for param, filters in (
+            ("concept", concepts),
+            ("country", countries),
+            ("country_wb_region", country_wb_regions),
+            ("country_wb_income_group", country_wb_income_groups),
+        ):
+            if filters:
+                params[param] = [
+                    value if isinstance(value, str) else ",".join(value)
+                    for value in filters
+                ]
         if sort:
             params["sort"] = sort
         response = self._client.get(
