@@ -1,8 +1,9 @@
-"""A utility to add a robot automation to the Destiny Repository."""
+"""A utility to add or replace a robot automation in the Destiny Repository."""
 
 # ruff: noqa: T201
 import json
 from pathlib import Path
+from uuid import UUID
 
 import destiny_sdk
 import httpx2
@@ -13,13 +14,18 @@ from cli.client import ApiArgumentParser
 
 
 def add_robot_automation(
-    client: httpx2.Client, automation: destiny_sdk.robots.RobotAutomationIn
+    client: httpx2.Client,
+    automation: destiny_sdk.robots.RobotAutomationIn,
+    automation_id: UUID | None = None,
 ) -> destiny_sdk.robots.RobotAutomation:
-    """Add a robot automation to destiny repository."""
-    response = client.post(
-        "/enhancement-requests/automations/",
-        json=automation.model_dump(mode="json"),
-    )
+    """Add a robot automation, or replace the one with the given ID."""
+    body = automation.model_dump(mode="json")
+    if automation_id:
+        response = client.put(
+            f"/enhancement-requests/automations/{automation_id}/", json=body
+        )
+    else:
+        response = client.post("/enhancement-requests/automations/", json=body)
 
     if response.status_code >= status.HTTP_400_BAD_REQUEST:
         msg = response.json().get("detail", response.text)
@@ -31,7 +37,14 @@ def add_robot_automation(
 def argument_parser() -> ApiArgumentParser:
     """Create argument parser for adding a robot automation."""
     parser = ApiArgumentParser(
-        description="Add a robot automation to destiny repository"
+        description="Add or replace a robot automation in destiny repository"
+    )
+
+    parser.add_argument(
+        "-a",
+        "--automation-id",
+        type=UUID,
+        help="Replace the existing automation with this ID instead of adding one.",
     )
 
     parser.add_argument(
@@ -72,10 +85,16 @@ if __name__ == "__main__":
 
         with args.client as client:
             added_automation = add_robot_automation(
-                client=client, automation=automation_to_add
+                client=client,
+                automation=automation_to_add,
+                automation_id=args.automation_id,
             )
 
-        print("New Robot Automation Added")
+        print(
+            "Robot Automation Replaced"
+            if args.automation_id
+            else "New Robot Automation Added"
+        )
         print(f"Environment: {args.env}")
         print(f"Automation Id: {added_automation.id}")
         print(f"Robot Id: {added_automation.robot_id}")
