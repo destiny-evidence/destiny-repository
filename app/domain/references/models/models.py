@@ -449,18 +449,19 @@ class GenericExternalIdentifier(DomainBaseModel):
 
 
 class IdentifierLookup(GenericExternalIdentifier):
-    """Model to search for an external identifier."""
+    """
+    Model to search for an external identifier, always in its canonical form.
 
-    @classmethod
-    def from_generic(cls, identifier: GenericExternalIdentifier) -> Self:
-        """
-        Build a lookup from a loosely-typed identifier, validating and canonicalising.
+    A typed identifier must be valid for its declared type.
+    """
 
-        Raises ``pydantic.ValidationError`` if the value is not a valid identifier
-        of its declared type.
-        """
-        specific = ExternalIdentifierAdapter.validate_python(identifier.model_dump())
-        return cls.from_specific(specific)
+    @model_validator(mode="after")
+    def canonicalize_identifier(self) -> Self:
+        """Put a typed identifier in the form its type is stored in."""
+        if self.identifier_type is not None:
+            specific = ExternalIdentifierAdapter.validate_python(self.model_dump())
+            self.identifier = str(specific.identifier)
+        return self
 
 
 class FullTextEnhancement(DomainBaseModel):

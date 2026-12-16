@@ -1026,6 +1026,16 @@ async def test_lookup_references_malformed_typed_identifier_finds_nothing(
     assert [item["id"] for item in response.json()] == [str(reference.id)]
 
 
+async def test_lookup_references_only_malformed_typed_identifier(
+    client: AsyncClient,
+) -> None:
+    """A request with nothing valid to look up returns an empty list."""
+    response = await client.get("/v1/references/", params={"identifier": "pm_id:abc"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == []
+
+
 async def test_lookup_references_too_many_identifiers(
     client: AsyncClient,
 ) -> None:

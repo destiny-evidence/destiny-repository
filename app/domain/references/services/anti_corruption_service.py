@@ -495,27 +495,17 @@ class ReferenceAntiCorruptionService(GenericAntiCorruptionService):
         self,
         identifier_lookups_in: list[destiny_sdk.identifiers.IdentifierLookup],
     ) -> list[IdentifierLookup]:
-        """Create a list of LinkedExternalIdentifier from the SDK model."""
-        try:
-            return [
-                self._canonicalize_identifier_lookup(
+        """Create lookups from SDK models, skipping values invalid for their type."""
+        lookups = []
+        for identifier_lookup in identifier_lookups_in:
+            try:
+                lookups.append(
                     IdentifierLookup.model_validate(identifier_lookup.model_dump())
                 )
-                for identifier_lookup in identifier_lookups_in
-            ]
-        except ValidationError as exception:
-            raise SDKToDomainError(errors=exception.errors()) from exception
-
-    @staticmethod
-    def _canonicalize_identifier_lookup(lookup: IdentifierLookup) -> IdentifierLookup:
-        """Put a typed lookup in the form its identifier type stores."""
-        if lookup.identifier_type is None:
-            return lookup
-        try:
-            return IdentifierLookup.from_generic(lookup)
-        except ValidationError:
-            # A value invalid for its type can't be stored, so it finds no match.
-            return lookup
+            except ValidationError:
+                # A value invalid for its type can't be stored, so it has no match.
+                continue
+        return lookups
 
     def facet_types_from_sdk(
         self,
