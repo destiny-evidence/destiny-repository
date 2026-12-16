@@ -34,8 +34,9 @@ resource "azurerm_postgresql_flexible_server" "ssdv2" {
   zone                          = "1"
   backup_retention_days         = local.env.db_backup_days
 
+  # Azure can refuse to enable high availability until a restored disk has finished filling, so this is separate from db_ha_enabled.
   dynamic "high_availability" {
-    for_each = local.env.db_ha_enabled ? [1] : []
+    for_each = local.env.db_ssdv2_ha_enabled ? [1] : []
     content {
       mode = "ZoneRedundant"
     }

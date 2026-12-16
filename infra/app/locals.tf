@@ -18,6 +18,7 @@ locals {
       db_ssdv2_enabled    = true
       db_ssdv2_iops       = 3000
       db_ssdv2_throughput = 125
+      db_ssdv2_ha_enabled = false
       db_ha_enabled       = false
       db_sku_name         = "GP_Standard_D2ds_v4"
 
@@ -43,6 +44,7 @@ locals {
       db_ssdv2_enabled    = false
       db_ssdv2_iops       = null
       db_ssdv2_throughput = null
+      db_ssdv2_ha_enabled = false
       db_ha_enabled       = false
       db_sku_name         = "GP_Standard_D2ds_v4"
 
@@ -74,6 +76,7 @@ locals {
       db_ssdv2_enabled    = false
       db_ssdv2_iops       = null
       db_ssdv2_throughput = null
+      db_ssdv2_ha_enabled = false
       db_ha_enabled       = true
       db_sku_name         = "GP_Standard_D8ds_v5" # More memory -> better chance of indexes being cached in memory, improving performance
 
