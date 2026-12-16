@@ -178,7 +178,7 @@ variable "paused_task_queues" {
 }
 
 variable "db_maintenance" {
-  description = "Makes the active database read-only and removes the scheduled jobs. Pause the task queues first."
+  description = "Makes the active database read-only and stops the scheduled jobs from running. Pause the task queues first."
   type        = bool
   default     = false
 }

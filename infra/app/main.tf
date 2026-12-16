@@ -915,7 +915,7 @@ resource "azurerm_container_app_job" "es_index_migrator" {
 }
 
 locals {
-  scheduled_jobs = var.db_maintenance ? {} : {
+  scheduled_jobs = {
     expire_pending_enhancements = {
       cron_expression = "*/10 * * * *" # Every 10 minutes
       command         = ["python", "-m", "app.run_task", "app.domain.references.tasks:expire_and_replace_stale_pending_enhancements"]
@@ -951,7 +951,8 @@ resource "azurerm_container_app_job" "scheduled_jobs" {
   )
 
   schedule_trigger_config {
-    cron_expression          = each.value.cron_expression
+    # A job's schedule can't be switched off, and recreating the job would lose its deployed image, so maintenance moves the next run to 29 February.
+    cron_expression          = var.db_maintenance ? "0 0 29 2 *" : each.value.cron_expression
     parallelism              = 1
     replica_completion_count = 1
   }
