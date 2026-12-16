@@ -23,9 +23,7 @@ resource "azurerm_subnet" "db" {
 
   # Required by PostgreSQL flexible server for WAL upload to Azure Storage.
   # https://learn.microsoft.com/en-us/azure/postgresql/network/concepts-networking-private
-  service_endpoint {
-    service = "Microsoft.Storage"
-  }
+  service_endpoints = ["Microsoft.Storage"]
 
   delegation {
     name = "fs"
@@ -49,10 +47,11 @@ resource "azurerm_private_dns_zone" "db" {
 }
 
 resource "azurerm_private_dns_zone_virtual_network_link" "db" {
-  name                = "${local.name}-vnl"
-  private_dns_zone_id = azurerm_private_dns_zone.db.id
-  virtual_network_id  = azurerm_virtual_network.this.id
-  depends_on          = [azurerm_subnet.db]
+  name                  = "${local.name}-vnl"
+  private_dns_zone_name = azurerm_private_dns_zone.db.name
+  virtual_network_id    = azurerm_virtual_network.this.id
+  resource_group_name   = azurerm_resource_group.this.name
+  depends_on            = [azurerm_subnet.db]
 }
 
 resource "azurerm_subnet" "app" {
