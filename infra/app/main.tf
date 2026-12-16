@@ -659,6 +659,9 @@ resource "ec_deployment" "cluster" {
   version                = var.elastic_stack_version
   deployment_template_id = local.env.es_deployment_template_id
 
+  # Resets the password on every apply while true: apply once, then remove.
+  reset_elasticsearch_password = true
+
   elasticsearch = {
     autoscale = true
 
