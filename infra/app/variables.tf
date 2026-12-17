@@ -431,6 +431,11 @@ variable "max_search_page_size" {
   description = "Maximum number of references a caller may request per page of search results"
   type        = number
   default     = 100
+
+  validation {
+    condition     = var.max_search_page_size >= 20 && var.max_search_page_size <= 10000
+    error_message = "max_search_page_size must be between 20 (the default page size) and 10000 (the result window)."
+  }
 }
 
 variable "expire_pending_enhancements_batch_size" {
