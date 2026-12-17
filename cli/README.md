@@ -34,7 +34,7 @@ Use the following command to register several files as one import, with a batch 
 You will need to be assigned the `import.writer` role for destiny repository to be able to run this command.
 
 ```sh
-uv run python -m cli.post_import_files --url-file URL_FILE --expected-reference-count COUNT --processor-name "NAME" --processor-version "VERSION" --source-name "SOURCE" --env ENVIRONMENT
+uv run python -m cli.post_import_files --url-file URL_FILE --processor-name "NAME" --processor-version "VERSION" --source-name "SOURCE" --env ENVIRONMENT
 ```
 
 It writes `import-record-<id>-batches.csv` beside `URL_FILE`, listing each batch, so keep both outside the repository if the URLs are signed. It then prints the command that follows the batches:

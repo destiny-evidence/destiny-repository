@@ -158,8 +158,8 @@ def add_import_record_arguments(parser: ApiArgumentParser) -> None:
     parser.add_argument(
         "--expected-reference-count",
         type=int,
-        required=True,
-        help="Expected number of references in the import",
+        default=-1,
+        help="Expected number of references in the import (default -1: unknown)",
     )
     parser.add_argument(
         "--processor-name",
