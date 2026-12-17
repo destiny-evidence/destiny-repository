@@ -81,23 +81,37 @@ def test_every_file_becomes_a_batch_of_one_finalised_record(
         ]
 
 
+def _server_error(_request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(500, json={"detail": "Internal Server Error"})
+
+
+def _interrupt(_request: httpx2.Request) -> httpx2.Response:
+    raise KeyboardInterrupt
+
+
 @pytest.mark.httpx2_mock(assert_all_responses_were_requested=False)
-def test_batches_registered_before_a_failure_stay_listed(
+@pytest.mark.parametrize(
+    ("second_registration", "stop"),
+    [(_server_error, httpx2.HTTPStatusError), (_interrupt, KeyboardInterrupt)],
+)
+def test_a_registration_stopped_part_way_says_how_to_recover(  # noqa: PLR0913
+    second_registration: Callable[[httpx2.Request], httpx2.Response],
+    stop: type[BaseException],
     httpx2_mock: HTTPXMock,
     mock_registration: Callable[[UUID, list[UUID], str], None],
     tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """They are already importing, so the batch file keeps them; nothing finalises."""
+    """Registered batches stay listed, nothing finalises, and the record is named."""
     record_id, first_batch_id = uuid7(), uuid7()
     mock_registration(record_id, [first_batch_id], FILE_URLS[0])
-    httpx2_mock.add_response(
+    httpx2_mock.add_callback(
+        second_registration,
         method="POST",
         url=f"{DEST_URL}/imports/records/{record_id}/batches/",
-        status_code=500,
-        json={"detail": "Internal Server Error"},
     )
 
-    with local_client(DEST_URL) as client, pytest.raises(httpx2.HTTPStatusError):
+    with local_client(DEST_URL) as client, pytest.raises(stop):
         post_import_files(
             client=client, file_urls=FILE_URLS, batch_dir=tmp_path, **RECORD_DETAILS
         )
@@ -108,6 +122,47 @@ def test_batches_registered_before_a_failure_stay_listed(
             str(first_batch_id)
         ]
     assert all(request.method != "PATCH" for request in httpx2_mock.get_requests())
+    output = capsys.readouterr().out
+    assert f"{record_id} is not finalised" in output
+    assert str(batch_file) in output
+
+
+def test_each_batch_is_on_disk_before_the_next_registers(
+    httpx2_mock: HTTPXMock,
+    mock_registration: Callable[[UUID, list[UUID], str], None],
+    tmp_path: Path,
+) -> None:
+    """So a run killed outright still lists every batch it registered."""
+    record_id, batch_ids = uuid7(), [uuid7(), uuid7()]
+    mock_registration(record_id, batch_ids[:1], FILE_URLS[0])
+    on_disk: list[str] = []
+
+    def second_registration(_request: httpx2.Request) -> httpx2.Response:
+        batch_file = tmp_path / f"import-record-{record_id}-batches.csv"
+        with batch_file.open() as ledger:
+            on_disk.extend(row["batch_id"] for row in csv.DictReader(ledger))
+        return httpx2.Response(
+            202,
+            json={
+                "id": str(batch_ids[1]),
+                "storage_url": FILE_URLS[1],
+                "import_record_id": str(record_id),
+                "status": "created",
+            },
+        )
+
+    httpx2_mock.add_callback(
+        second_registration,
+        method="POST",
+        url=f"{DEST_URL}/imports/records/{record_id}/batches/",
+    )
+
+    with local_client(DEST_URL) as client:
+        post_import_files(
+            client=client, file_urls=FILE_URLS, batch_dir=tmp_path, **RECORD_DETAILS
+        )
+
+    assert on_disk == [str(batch_ids[0])]
 
 
 @pytest.mark.parametrize("url", [DEST_URL, None])

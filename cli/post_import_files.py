@@ -89,11 +89,21 @@ def post_import_files(  # noqa: PLR0913
     with batch_file.open("w", newline="") as ledger:
         writer = csv.writer(ledger)
         writer.writerow(BATCH_FILE_FIELDS)
-        for file_url in file_urls:
-            batch = register_import_batch(client, import_record.id, file_url)
-            writer.writerow(
-                [import_record.id, batch.id, without_query(file_url), batch.status]
+        try:
+            for file_url in file_urls:
+                batch = register_import_batch(client, import_record.id, file_url)
+                writer.writerow(
+                    [import_record.id, batch.id, without_query(file_url), batch.status]
+                )
+                ledger.flush()
+        except BaseException:
+            print(
+                f"Registration stopped part way: import record {import_record.id} is "
+                f"not finalised, and {batch_file} lists the batches registered so far. "
+                "The file being registered when it stopped may have registered too: "
+                "check the record's batches before registering the files not listed."
             )
+            raise
     finalise_import_record(client, import_record.id)
     print(
         f"{len(file_urls)} batches registered under import record {import_record.id}, "
