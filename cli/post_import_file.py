@@ -52,12 +52,16 @@ def register_import_record(  # noqa: PLR0913
     return import_record
 
 
+def without_query(url: str) -> str:
+    """Drop the query string, which can carry a signature: a read credential."""
+    return url.partition("?")[0]
+
+
 def register_import_batch(
     client: httpx2.Client, import_record_id: UUID, file_url: str
 ) -> ImportBatchRead:
     """Register an import batch for the given file URL."""
-    # The query string can carry a signature, which is a read credential.
-    file_name = file_url.partition("?")[0]
+    file_name = without_query(file_url)
     print(f"Registering import batch for file: {file_name}")
     response = client.post(
         f"/imports/records/{import_record_id}/batches/",

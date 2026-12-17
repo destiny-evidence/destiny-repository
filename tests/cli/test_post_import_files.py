@@ -1,7 +1,9 @@
 """Tests for posting several files as one import."""
 
+import csv
 import json
 from collections.abc import Callable
+from pathlib import Path
 from uuid import UUID, uuid7
 
 import pytest
@@ -19,15 +21,17 @@ FILE_URLS = [
 def test_every_file_becomes_a_batch_of_one_finalised_record(
     httpx2_mock: HTTPXMock,
     mock_import: Callable[[UUID, list[UUID], str], None],
+    tmp_path: Path,
 ) -> None:
-    """A batch per file under one record, finalised only once all are added."""
-    record_id = uuid7()
-    mock_import(record_id, [uuid7(), uuid7()], FILE_URLS[0])
+    """A batch per file under one record, finalised once all are added and listed."""
+    record_id, batch_ids = uuid7(), [uuid7(), uuid7()]
+    mock_import(record_id, batch_ids, FILE_URLS[0])
 
     with local_client(DEST_URL) as client:
-        post_import_files(
+        batch_file = post_import_files(
             client=client,
             file_urls=FILE_URLS,
+            batch_dir=tmp_path,
             expected_reference_count=-1,
             processor_name="test",
             processor_version="1.0.0",
@@ -44,3 +48,14 @@ def test_every_file_becomes_a_batch_of_one_finalised_record(
     assert calls.count(("POST", "/v1/imports/records/")) == 1
     assert batch_urls == FILE_URLS
     assert calls[-1] == ("PATCH", f"/v1/imports/records/{record_id}/finalise/")
+    assert batch_file == tmp_path / f"import-record-{record_id}-batches.csv"
+    with batch_file.open() as ledger:
+        assert list(csv.DictReader(ledger)) == [
+            {
+                "import_record_id": str(record_id),
+                "batch_id": str(batch_id),
+                "file": f"https://store.blob.core.windows.net/files/part_{n}.jsonl",
+                "status": "created",
+            }
+            for n, batch_id in enumerate(batch_ids, start=1)
+        ]
