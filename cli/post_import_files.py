@@ -11,11 +11,13 @@ It does not wait for the batches to finish.
 
 # ruff: noqa: T201
 import csv
+import shlex
 import sys
 from pathlib import Path
 
 import httpx2
 
+from app.core.config import Environment
 from cli.client import ApiArgumentParser
 from cli.post_import_file import (
     add_import_record_arguments,
@@ -68,6 +70,14 @@ def post_import_files(  # noqa: PLR0913
     return batch_file
 
 
+def check_arguments(env: Environment, url: str | None, batch_file: Path) -> list[str]:
+    """Arguments for cli.check_import_batches that follow this run's batches."""
+    arguments = ["--env", env.value, "--batch-file", str(batch_file)]
+    if url:
+        arguments += ["--url", url]
+    return arguments
+
+
 def argument_parser() -> ApiArgumentParser:
     """Parse the environment, the URL file and the import record details."""
     parser = ApiArgumentParser(
@@ -110,5 +120,5 @@ if __name__ == "__main__":
 
     print(
         "Follow the batches with:\n  uv run python -m cli.check_import_batches "
-        f"--env {args.env.value} --batch-file {batch_file}"
+        + shlex.join(check_arguments(args.env, args.url, batch_file))
     )

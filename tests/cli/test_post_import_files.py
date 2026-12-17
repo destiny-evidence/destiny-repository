@@ -2,6 +2,7 @@
 
 import csv
 import json
+import shlex
 from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID, uuid7
@@ -9,7 +10,9 @@ from uuid import UUID, uuid7
 import pytest
 from pytest_httpx2 import HTTPXMock
 
-from cli.post_import_files import post_import_files
+from app.core.config import Environment
+from cli.check_import_batches import argument_parser as check_argument_parser
+from cli.post_import_files import check_arguments, post_import_files
 from tests.cli.conftest import DEST_URL, local_client
 
 FILE_URLS = [
@@ -59,3 +62,20 @@ def test_every_file_becomes_a_batch_of_one_finalised_record(
             }
             for n, batch_id in enumerate(batch_ids, start=1)
         ]
+
+
+@pytest.mark.parametrize("url", [DEST_URL, None])
+def test_the_follow_up_check_targets_the_same_api_and_batch_file(
+    url: str | None, tmp_path: Path
+) -> None:
+    """The printed check command keeps any --url override and the batch file."""
+    batch_file = tmp_path / "signed links" / "import-record-1-batches.csv"
+    printed = shlex.join(check_arguments(Environment.LOCAL, url, batch_file))
+
+    parsed = check_argument_parser().parse_args(shlex.split(printed))
+
+    assert (parsed.env, parsed.url, parsed.batch_file) == (
+        Environment.LOCAL,
+        url,
+        batch_file,
+    )
