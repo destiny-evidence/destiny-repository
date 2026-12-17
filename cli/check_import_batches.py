@@ -55,6 +55,12 @@ def check_import_batches(client: httpx2.Client, batch_file: Path) -> None:
         f"{len(rows)} batches, {unfinished} not finished: "
         + ", ".join(f"{n} {status}" for status, n in counts.items())
     )
+    stopped_at = next((row for row in rows if row["status"] not in FINISHED), None)
+    if stopped_at:
+        print(
+            f"Stopped at batch {stopped_at['batch_id']}, {stopped_at['file']}, still "
+            f"{stopped_at['status']}; the batches after it were not read this run."
+        )
     for row in rows:
         if row["status"] in FINISHED - {ImportBatchStatus.COMPLETED}:
             print(f"{row['status']}: batch {row['batch_id']}, {row['file']}")

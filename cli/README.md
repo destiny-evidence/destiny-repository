@@ -43,4 +43,4 @@ It writes `import-record-<id>-batches.csv` beside `URL_FILE`, listing each batch
 uv run python -m cli.check_import_batches --batch-file BATCH_FILE --env ENVIRONMENT
 ```
 
-Each run updates the statuses in the batch file and lists any failed batches. It stops at the first batch still in progress, because reading a batch's status can take a minute in production, so run it as often as you like.
+Each run updates the statuses in the batch file and lists any failed batches. It stops at the first batch still in progress, because reading a batch's status can take a minute in production, so run it as often as you like. If it stops at the same batch run after run, look at that batch.

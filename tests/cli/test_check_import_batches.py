@@ -67,7 +67,12 @@ def test_a_check_reads_unfinished_batches_until_one_is_in_progress(
                 rows, ["completed", "completed", "started", "created"], strict=True
             )
         ]
-    assert "4 batches, 2 not finished" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "4 batches, 2 not finished" in output
+    assert (
+        f"Stopped at batch {rows[2]['batch_id']}, {rows[2]['file']}, still started"
+        in (output)
+    )
 
 
 def test_failed_batches_are_listed_with_their_files(
