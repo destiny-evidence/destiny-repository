@@ -56,7 +56,9 @@ def register_import_batch(
     client: httpx2.Client, import_record_id: UUID, file_url: str
 ) -> ImportBatchRead:
     """Register an import batch for the given file URL."""
-    print(f"Registering import batch for file: {file_url}")
+    # The query string can carry a signature, which is a read credential.
+    file_name = file_url.partition("?")[0]
+    print(f"Registering import batch for file: {file_name}")
     response = client.post(
         f"/imports/records/{import_record_id}/batches/",
         json=ImportBatchIn(
@@ -65,7 +67,7 @@ def register_import_batch(
     )
     response.raise_for_status()
     import_batch = ImportBatchRead.model_validate(response.json())
-    print(f"Import batch {import_batch.id} registered for file {file_url}")
+    print(f"Import batch {import_batch.id} registered for file {file_name}")
     return import_batch
 
 
@@ -93,7 +95,7 @@ def poll_and_summarise(
         )
         response.raise_for_status()
         import_batch = ImportBatchRead.model_validate(response.json())
-        print(import_batch)
+        print(import_batch.model_dump(exclude={"storage_url"}))
         if import_batch.status in ImportBatchStatus.get_terminal_statuses():
             print("Import batch complete.")
             break
@@ -108,7 +110,7 @@ def poll_and_summarise(
         import_batch_id=import_batch_id,
     )
     print(f"Import batch {import_batch_id} summary:")
-    print(import_batch_summary)
+    print(import_batch_summary.model_dump(exclude={"storage_url"}))
 
 
 def post_import_file(  # noqa: PLR0913
