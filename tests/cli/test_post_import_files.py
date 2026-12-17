@@ -5,8 +5,10 @@ import json
 import shlex
 from collections.abc import Callable
 from pathlib import Path
+from typing import TypedDict
 from uuid import UUID, uuid7
 
+import httpx2
 import pytest
 from pytest_httpx2 import HTTPXMock
 
@@ -20,29 +22,43 @@ FILE_URLS = [
 ]
 
 
-@pytest.mark.httpx2_mock(assert_all_responses_were_requested=False)
+class RecordDetails(TypedDict):
+    """What the command passes through to the import record."""
+
+    expected_reference_count: int
+    processor_name: str
+    processor_version: str
+    source_name: str
+    notes: str
+
+
+RECORD_DETAILS: RecordDetails = {
+    "expected_reference_count": -1,
+    "processor_name": "test-processor",
+    "processor_version": "1.0.0",
+    "source_name": "test-source",
+    "notes": "test notes",
+}
+
+
 def test_every_file_becomes_a_batch_of_one_finalised_record(
     httpx2_mock: HTTPXMock,
-    mock_import: Callable[[UUID, list[UUID], str], None],
+    mock_registration: Callable[[UUID, list[UUID], str], None],
     tmp_path: Path,
 ) -> None:
     """A batch per file under one record, finalised once all are added and listed."""
     record_id, batch_ids = uuid7(), [uuid7(), uuid7()]
-    mock_import(record_id, batch_ids, FILE_URLS[0])
+    mock_registration(record_id, batch_ids, FILE_URLS[0])
 
     with local_client(DEST_URL) as client:
         batch_file = post_import_files(
-            client=client,
-            file_urls=FILE_URLS,
-            batch_dir=tmp_path,
-            expected_reference_count=-1,
-            processor_name="test",
-            processor_version="1.0.0",
-            source_name="test",
+            client=client, file_urls=FILE_URLS, batch_dir=tmp_path, **RECORD_DETAILS
         )
 
     requests = httpx2_mock.get_requests()
     calls = [(request.method, request.url.path) for request in requests]
+    record_request = json.loads(requests[0].content)
+    assert {key: record_request[key] for key in RECORD_DETAILS} == RECORD_DETAILS
     batch_urls = [
         json.loads(request.content)["storage_url"]
         for request in requests
@@ -62,6 +78,35 @@ def test_every_file_becomes_a_batch_of_one_finalised_record(
             }
             for n, batch_id in enumerate(batch_ids, start=1)
         ]
+
+
+@pytest.mark.httpx2_mock(assert_all_responses_were_requested=False)
+def test_batches_registered_before_a_failure_stay_listed(
+    httpx2_mock: HTTPXMock,
+    mock_registration: Callable[[UUID, list[UUID], str], None],
+    tmp_path: Path,
+) -> None:
+    """They are already importing, so the batch file keeps them; nothing finalises."""
+    record_id, first_batch_id = uuid7(), uuid7()
+    mock_registration(record_id, [first_batch_id], FILE_URLS[0])
+    httpx2_mock.add_response(
+        method="POST",
+        url=f"{DEST_URL}/imports/records/{record_id}/batches/",
+        status_code=500,
+        json={"detail": "Internal Server Error"},
+    )
+
+    with local_client(DEST_URL) as client, pytest.raises(httpx2.HTTPStatusError):
+        post_import_files(
+            client=client, file_urls=FILE_URLS, batch_dir=tmp_path, **RECORD_DETAILS
+        )
+
+    batch_file = tmp_path / f"import-record-{record_id}-batches.csv"
+    with batch_file.open() as ledger:
+        assert [row["batch_id"] for row in csv.DictReader(ledger)] == [
+            str(first_batch_id)
+        ]
+    assert all(request.method != "PATCH" for request in httpx2_mock.get_requests())
 
 
 @pytest.mark.parametrize("url", [DEST_URL, None])

@@ -61,8 +61,12 @@ def test_a_check_reads_unfinished_batches_until_one_is_in_progress(
         check_import_batches(client, batch_file)
 
     with batch_file.open() as updated:
-        statuses = [row["status"] for row in csv.DictReader(updated)]
-    assert statuses == ["completed", "completed", "started", "created"]
+        assert list(csv.DictReader(updated)) == [
+            row | {"status": status}
+            for row, status in zip(
+                rows, ["completed", "completed", "started", "created"], strict=True
+            )
+        ]
     assert "4 batches, 2 not finished" in capsys.readouterr().out
 
 

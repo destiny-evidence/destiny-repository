@@ -27,10 +27,10 @@ def local_client(url: str) -> httpx2.Client:
 
 
 @pytest.fixture
-def mock_import(
+def mock_registration(
     httpx2_mock: HTTPXMock,
 ) -> Callable[[UUID, list[UUID], str], None]:
-    """Stub the destination's record, batch, finalise and summary endpoints."""
+    """Stub the destination's record, batch and finalise endpoints."""
 
     def _mock(record_id: UUID, batch_ids: list[UUID], storage_url: str) -> None:
         httpx2_mock.add_response(
@@ -47,16 +47,40 @@ def mock_import(
             },
         )
         for batch_id in batch_ids:
+            httpx2_mock.add_response(
+                method="POST",
+                url=f"{DEST_URL}/imports/records/{record_id}/batches/",
+                json={
+                    "id": str(batch_id),
+                    "storage_url": storage_url,
+                    "import_record_id": str(record_id),
+                    "status": ImportBatchStatus.CREATED.value,
+                },
+            )
+        httpx2_mock.add_response(
+            method="PATCH",
+            url=f"{DEST_URL}/imports/records/{record_id}/finalise/",
+            json={},
+        )
+
+    return _mock
+
+
+@pytest.fixture
+def mock_import(
+    httpx2_mock: HTTPXMock,
+    mock_registration: Callable[[UUID, list[UUID], str], None],
+) -> Callable[[UUID, list[UUID], str], None]:
+    """Stub registration, then each batch's status and summary reads."""
+
+    def _mock(record_id: UUID, batch_ids: list[UUID], storage_url: str) -> None:
+        mock_registration(record_id, batch_ids, storage_url)
+        for batch_id in batch_ids:
             batch = {
                 "id": str(batch_id),
                 "storage_url": storage_url,
                 "import_record_id": str(record_id),
             }
-            httpx2_mock.add_response(
-                method="POST",
-                url=f"{DEST_URL}/imports/records/{record_id}/batches/",
-                json=batch | {"status": ImportBatchStatus.CREATED.value},
-            )
             httpx2_mock.add_response(
                 method="GET",
                 url=f"{DEST_URL}/imports/records/{record_id}/batches/{batch_id}/",
@@ -76,10 +100,5 @@ def mock_import(
                     "failure_details": None,
                 },
             )
-        httpx2_mock.add_response(
-            method="PATCH",
-            url=f"{DEST_URL}/imports/records/{record_id}/finalise/",
-            json={},
-        )
 
     return _mock
