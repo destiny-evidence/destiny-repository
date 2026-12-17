@@ -516,7 +516,7 @@ class DeduplicationService(GenericService[ReferenceAntiCorruptionService]):
     ) -> IdentifierLookup:
         """Normalise an input identifier into a lookup, canonicalising its value."""
         try:
-            return IdentifierLookup.from_generic(identifier)
+            return IdentifierLookup.model_validate(identifier.model_dump())
         except ValueError as exc:
             msg = f"Invalid identifier for candidate selection: {identifier.identifier}"
             raise DeduplicationValueError(msg) from exc

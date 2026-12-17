@@ -39,8 +39,10 @@ from app.domain.references.models.models import (
     DuplicateDetermination,
     EnhancementRequestSearchStatus,
     EnhancementRequestStatus,
+    ExternalIdentifierAdapter,
     FacetResult,
     FacetTotals,
+    LinkedExternalIdentifier,
     PendingEnhancementStatus,
     Visibility,
 )
@@ -918,6 +920,120 @@ async def test_lookup_references_by_url(
     )
     assert response.status_code == status.HTTP_200_OK
     assert [item["id"] for item in response.json()] == [str(reference.id)]
+
+
+async def add_reference_with_identifier(
+    session: AsyncSession, identifier: dict[str, str]
+) -> SQLReference:
+    """Store a reference whose identifier went through the SDK's canonical form."""
+    reference = SQLReference(visibility=Visibility.RESTRICTED)
+    session.add(reference)
+    await session.commit()
+    session.add(
+        ExternalIdentifier.from_domain(
+            LinkedExternalIdentifier(
+                reference_id=reference.id,
+                identifier=ExternalIdentifierAdapter.validate_python(identifier),
+            )
+        )
+    )
+    await session.commit()
+    return reference
+
+
+@pytest.mark.parametrize(
+    ("stored", "lookup"),
+    [
+        (
+            {"identifier_type": "doi", "identifier": "10.18743/pub.00054728"},
+            "doi:10.18743/pub.00054728",
+        ),
+        (
+            {"identifier_type": "doi", "identifier": "10.18743/PUB.00054728"},
+            "doi:10.18743/PUB.00054728",
+        ),
+        (
+            {"identifier_type": "doi", "identifier": "10.18743/pub.00054728"},
+            "doi:https://doi.org/10.18743/Pub.00054728",
+        ),
+        (
+            {"identifier_type": "doi", "identifier": "10.1000/Édition"},
+            "doi:10.1000/ÉDITION",
+        ),
+        (
+            {"identifier_type": "url", "identifier": "https://example.org/"},
+            "url:https://example.org/",
+        ),
+        (
+            {"identifier_type": "url", "identifier": "https://example.org/"},
+            "url:https://example.org",
+        ),
+        (
+            {"identifier_type": "url", "identifier": "https://example.org/a/b"},
+            "url:https://EXAMPLE.org:443/a/b",
+        ),
+        ({"identifier_type": "pm_id", "identifier": "123456"}, "pm_id:123456"),
+        (
+            {"identifier_type": "open_alex", "identifier": "W2741809807"},
+            "open_alex:W2741809807",
+        ),
+        (
+            {"identifier_type": "open_alex", "identifier": "W2741809807"},
+            "open_alex:https://openalex.org/W2741809807",
+        ),
+        (
+            {
+                "identifier_type": "other",
+                "other_identifier_name": "isbn",
+                "identifier": "978-1:234:5",
+            },
+            "other:isbn:978-1:234:5",
+        ),
+    ],
+)
+async def test_lookup_references_canonicalizes_lookup(
+    session: AsyncSession,
+    client: AsyncClient,
+    stored: dict[str, str],
+    lookup: str,
+) -> None:
+    """Any accepted form of an identifier finds the reference stored with it."""
+    reference = await add_reference_with_identifier(session, stored)
+
+    response = await client.get("/v1/references/", params={"identifier": lookup})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in response.json()] == [str(reference.id)]
+
+
+@pytest.mark.parametrize("malformed", ["doi:not-a-doi", "pm_id:abc", "eric:ed123"])
+async def test_lookup_references_malformed_typed_identifier_finds_nothing(
+    session: AsyncSession,
+    client: AsyncClient,
+    malformed: str,
+) -> None:
+    """A value invalid for its type matches nothing; other identifiers still match."""
+    reference = await add_reference_with_identifier(
+        session, {"identifier_type": "doi", "identifier": "10.1000/abc123"}
+    )
+
+    response = await client.get(
+        "/v1/references/",
+        params={"identifier": [malformed, "doi:10.1000/abc123"]},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in response.json()] == [str(reference.id)]
+
+
+async def test_lookup_references_only_malformed_typed_identifier(
+    client: AsyncClient,
+) -> None:
+    """A request with nothing valid to look up returns an empty list."""
+    response = await client.get("/v1/references/", params={"identifier": "pm_id:abc"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json() == []
 
 
 async def test_lookup_references_too_many_identifiers(

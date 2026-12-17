@@ -23,6 +23,7 @@ from app.domain.references.models.models import (
     Enhancement,
     FullTextEnhancement,
     GenericExternalIdentifier,
+    IdentifierLookup,
     ReferenceDuplicateDecision,
     ScoredDeduplicationCandidate,
 )
@@ -244,6 +245,24 @@ async def test_generic_external_identifier_from_specific_with_other():
     assert gen.identifier == "123"
     assert gen.identifier_type == "other"
     assert gen.other_identifier_name == "isbn"
+
+
+def test_identifier_lookup_canonicalizes_typed_identifier():
+    lookup = IdentifierLookup(
+        identifier="https://doi.org/10.1000/ABC123", identifier_type="doi"
+    )
+    assert lookup.identifier == "10.1000/abc123"
+
+
+def test_identifier_lookup_rejects_value_invalid_for_its_type():
+    with pytest.raises(ValidationError):
+        IdentifierLookup(identifier="abc", identifier_type="pm_id")
+
+
+def test_identifier_lookup_keeps_database_id():
+    reference_id = str(uuid7())
+    lookup = IdentifierLookup(identifier=reference_id, identifier_type=None)
+    assert lookup.identifier == reference_id
 
 
 def test_reference_create_result_error_str_none():

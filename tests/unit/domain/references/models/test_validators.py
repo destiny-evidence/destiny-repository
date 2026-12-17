@@ -22,7 +22,7 @@ from app.domain.references.models.validators import (
         ),
         # Known types
         (
-            "doi:some-id",
+            "doi:10.1000/abc123",
             {
                 "identifier_type": ExternalIdentifierType.DOI,
                 "other_identifier_name": None,
@@ -30,7 +30,7 @@ from app.domain.references.models.validators import (
             },
         ),
         (
-            "pm_id:some-id",
+            "pm_id:123456",
             {
                 "identifier_type": ExternalIdentifierType.PM_ID,
                 "other_identifier_name": None,
@@ -38,7 +38,7 @@ from app.domain.references.models.validators import (
             },
         ),
         (
-            "open_alex:some-id",
+            "open_alex:W123456",
             {
                 "identifier_type": ExternalIdentifierType.OPEN_ALEX,
                 "other_identifier_name": None,
