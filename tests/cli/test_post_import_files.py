@@ -3,6 +3,7 @@
 import csv
 import json
 import shlex
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypedDict
@@ -14,7 +15,7 @@ from pytest_httpx2 import HTTPXMock
 
 from app.core.config import Environment
 from cli.check_import_batches import argument_parser as check_argument_parser
-from cli.post_import_files import check_arguments, post_import_files
+from cli.post_import_files import check_arguments, post_import_files, read_file_urls
 from tests.cli.conftest import DEST_URL, local_client
 
 FILE_URLS = [
@@ -124,3 +125,33 @@ def test_the_follow_up_check_targets_the_same_api_and_batch_file(
         url,
         batch_file,
     )
+
+
+def test_a_url_file_yields_its_urls_without_blank_lines(tmp_path: Path) -> None:
+    """Surrounding whitespace and blank lines are dropped; order is kept."""
+    url_file = tmp_path / "urls.txt"
+    url_file.write_text(f"\n  {FILE_URLS[0]}  \n\n{FILE_URLS[1]}\n")
+
+    assert read_file_urls(url_file) == FILE_URLS
+
+
+@pytest.mark.parametrize(
+    ("lines", "refusal"),
+    [
+        (["", "  "], "No file URLs"),
+        ([FILE_URLS[0], "", "htps//store/part_3.jsonl?sig=s3"], "Line 3 is not"),
+        ([FILE_URLS[0], "sig=s9"], "Line 2 is not"),
+        ([FILE_URLS[0], FILE_URLS[0].replace("sig=s1", "sig=s9")], "Lines 1 and 2"),
+    ],
+)
+def test_an_unusable_url_file_is_refused_without_its_signatures(
+    lines: list[str], refusal: str, tmp_path: Path
+) -> None:
+    """Empty, invalid or repeated entries stop the run before anything registers."""
+    url_file = tmp_path / "urls.txt"
+    url_file.write_text("\n".join(lines) + "\n")
+
+    with pytest.raises(ValueError, match=refusal) as refused:
+        read_file_urls(url_file)
+
+    assert "sig=" not in "".join(traceback.format_exception(refused.value))

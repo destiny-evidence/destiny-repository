@@ -16,6 +16,8 @@ import sys
 from pathlib import Path
 
 import httpx2
+from destiny_sdk.imports import ImportBatchIn
+from pydantic import ValidationError
 
 from app.core.config import Environment
 from cli.client import ApiArgumentParser
@@ -28,6 +30,36 @@ from cli.post_import_file import (
 )
 
 BATCH_FILE_FIELDS = ["import_record_id", "batch_id", "file", "status"]
+
+
+def read_file_urls(url_file: Path) -> list[str]:
+    """Read the file's URLs, refusing it whole if any line is unusable."""
+    file_urls: list[str] = []
+    first_line_of: dict[str, int] = {}
+    with url_file.open() as lines:
+        for number, line in enumerate(lines, start=1):
+            file_url = line.strip()
+            if not file_url:
+                continue
+            try:
+                ImportBatchIn(storage_url=file_url)
+            except ValidationError:
+                # Named by number only: a malformed line can still hold a signature.
+                msg = f"Line {number} is not a valid file URL."
+                raise ValueError(msg) from None
+            file_name = without_query(file_url)
+            if file_name in first_line_of:
+                msg = (
+                    f"Lines {first_line_of[file_name]} and {number} name the same "
+                    f"file: {file_name}"
+                )
+                raise ValueError(msg)
+            first_line_of[file_name] = number
+            file_urls.append(file_url)
+    if not file_urls:
+        msg = f"No file URLs in {url_file}."
+        raise ValueError(msg)
+    return file_urls
 
 
 def post_import_files(  # noqa: PLR0913
@@ -99,10 +131,8 @@ def argument_parser() -> ApiArgumentParser:
 if __name__ == "__main__":
     args = argument_parser().parse_args()
 
-    with args.url_file.open() as url_file:
-        file_urls = [line.strip() for line in url_file if line.strip()]
-
     try:
+        file_urls = read_file_urls(args.url_file)
         with args.client as client:
             batch_file = post_import_files(
                 client=client,
@@ -114,7 +144,7 @@ if __name__ == "__main__":
                 source_name=args.source_name,
                 notes=args.notes,
             )
-    except httpx2.HTTPError as exc:
+    except (httpx2.HTTPError, ValueError) as exc:
         print(f"Import failed: {exc}")
         sys.exit(1)
 
