@@ -156,7 +156,7 @@ if __name__ == "__main__":
                 source_name=args.source_name,
                 notes=args.notes,
             )
-    except (httpx2.HTTPError, ValueError) as exc:
+    except (httpx2.HTTPError, ValueError, OSError) as exc:
         print(f"Import failed: {exc}")
         sys.exit(1)
 

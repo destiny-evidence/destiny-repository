@@ -35,13 +35,13 @@ def test_statuses_are_summarised_with_the_unfinished_count(
     httpx2_mock: HTTPXMock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Every batch's status comes from the one list request."""
-    _mock_batches(httpx2_mock, ["completed", "started", "completed", "created"])
+    _mock_batches(httpx2_mock, ["completed", "started", "failed", "created"])
 
     with local_client(DEST_URL) as client:
         check_import_batches(client, RECORD_ID)
 
     assert (
-        "4 batches, 2 not finished: 2 completed, 1 started, 1 created"
+        "4 batches, 2 not finished: 1 completed, 1 started, 1 failed, 1 created"
         in capsys.readouterr().out
     )
 
@@ -57,7 +57,7 @@ def test_failed_batches_are_named_by_file_without_the_signature(
 
     output = capsys.readouterr().out
     for n, batch in enumerate(batches[:2], start=1):
-        assert f"batch {batch['id']}, {FILE.format(n)}\n" in output
+        assert f"{batch['status']}: batch {batch['id']}, {FILE.format(n)}\n" in output
     assert batches[2]["id"] not in output
     assert "sig=" not in output
 

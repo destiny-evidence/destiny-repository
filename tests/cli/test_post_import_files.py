@@ -2,7 +2,9 @@
 
 import csv
 import json
+import runpy
 import shlex
+import sys
 import traceback
 from collections.abc import Callable
 from pathlib import Path
@@ -127,6 +129,7 @@ def test_a_registration_stopped_part_way_says_how_to_recover(  # noqa: PLR0913
     assert str(batch_file) in output
     recovery = output.partition("Registration stopped part way")[2]
     assert FILE_URLS[1].partition("?")[0] in recovery
+    assert "sig=" not in output
 
 
 def test_each_batch_is_on_disk_before_the_next_registers(
@@ -216,3 +219,58 @@ def test_an_unusable_url_file_is_refused_without_its_signatures(
         read_file_urls(url_file)
 
     assert "sig=" not in "".join(traceback.format_exception(refused.value))
+
+
+def _run_command(monkeypatch: pytest.MonkeyPatch, url_file: Path) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "post_import_files",
+            *("--url", DEST_URL),
+            *("--url-file", str(url_file)),
+            *("--processor-name", "cli.test"),
+            *("--processor-version", "1.0.0"),
+            *("--source-name", "test"),
+        ],
+    )
+    monkeypatch.delitem(sys.modules, "cli.post_import_files")
+    runpy.run_module("cli.post_import_files", run_name="__main__")
+
+
+def test_the_command_registers_beside_the_url_file_and_prints_its_check(
+    httpx2_mock: HTTPXMock,
+    mock_registration: Callable[[UUID, list[UUID], str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The count defaults to unknown, and the check keeps the API override."""
+    record_id = uuid7()
+    mock_registration(record_id, [uuid7(), uuid7()], FILE_URLS[0])
+    url_file = tmp_path / "links" / "urls.txt"
+    url_file.parent.mkdir()
+    url_file.write_text("\n".join(FILE_URLS) + "\n")
+
+    _run_command(monkeypatch, url_file)
+
+    record_request = json.loads(httpx2_mock.get_requests()[0].content)
+    assert record_request["expected_reference_count"] == -1
+    assert (url_file.parent / f"import-record-{record_id}-batches.csv").is_file()
+    printed = capsys.readouterr().out.rpartition("cli.check_import_batches ")[2]
+    assert shlex.split(printed) == shlex.split(
+        shlex.join(check_arguments(Environment.LOCAL, DEST_URL, record_id))
+    )
+
+
+def test_a_missing_url_file_fails_the_command_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Reported like the other refusals, not as a traceback."""
+    with pytest.raises(SystemExit) as exited:
+        _run_command(monkeypatch, tmp_path / "missing.txt")
+
+    assert exited.value.code == 1
+    assert "Import failed" in capsys.readouterr().out
