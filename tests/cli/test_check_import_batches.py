@@ -140,3 +140,28 @@ def test_a_batch_file_with_no_batches_is_summarised(
         check_import_batches(client, batch_file)
 
     assert "0 batches, 0 not finished" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "https://store.blob.core.windows.net/files/part_1.jsonl?sig=s1\n",
+        "import_record_id,batch_id,file,status,note\nr,b,f,created,mine\n",
+        "",
+    ],
+)
+def test_a_file_that_is_not_a_batch_file_is_refused_untouched(
+    content: str, tmp_path: Path
+) -> None:
+    """Such as the URL file beside it: nothing is read or rewritten."""
+    batch_file = tmp_path / "batches.csv"
+    batch_file.write_text(content)
+
+    with (
+        local_client(DEST_URL) as client,
+        pytest.raises(ValueError, match="not a batch file") as refused,
+    ):
+        check_import_batches(client, batch_file)
+
+    assert batch_file.read_text() == content
+    assert "sig=" not in str(refused.value)

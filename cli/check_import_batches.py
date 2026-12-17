@@ -23,7 +23,11 @@ FINISHED = ImportBatchStatus.get_terminal_statuses()
 def check_import_batches(client: httpx2.Client, batch_file: Path) -> None:
     """Update the batch file's statuses from the API and summarise them."""
     with batch_file.open(newline="") as ledger:
-        rows = list(csv.DictReader(ledger))
+        reader = csv.DictReader(ledger)
+        if reader.fieldnames != BATCH_FILE_FIELDS:
+            msg = f"{batch_file} is not a batch file written by cli.post_import_files."
+            raise ValueError(msg)
+        rows = list(reader)
 
     try:
         for row in rows:
@@ -76,6 +80,6 @@ if __name__ == "__main__":
     try:
         with args.client as client:
             check_import_batches(client, args.batch_file)
-    except httpx2.HTTPError as exc:
+    except (httpx2.HTTPError, ValueError) as exc:
         print(f"Check failed: {exc}")
         sys.exit(1)
