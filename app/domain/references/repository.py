@@ -411,13 +411,14 @@ class ReferenceESRepository(
         return key
 
     @trace_repository_method(tracer)
-    async def search(
+    async def search(  # noqa: PLR0913
         self,
         query: SearchQuery,
         *,
         page_size: int,
         page: int = 1,
         sort: list[str] | None = None,
+        result_window: int | None = None,
         track_total_hits: bool = False,
     ) -> ESSearchResult:
         """Search references matching ``query``; structured filters AND with q."""
@@ -432,6 +433,7 @@ class ReferenceESRepository(
             page_size=page_size,
             sort=[*sort_keys, self._ID_TIEBREAKER],
             filter_clauses=self._build_filter_clauses(query),
+            result_window=result_window,
             parse_document=False,
             track_total_hits=track_total_hits,
         )

@@ -83,12 +83,12 @@ class SearchService(GenericService[ReferenceAntiCorruptionService]):
 
         A page that straddles the result window is cut short at the window.
         """
-        offset = (page - 1) * page_size
         return await self.es_uow.references.search(
             query,
             page=page,
-            page_size=min(page_size, self.MAX_RESULT_WINDOW - offset),
+            page_size=page_size,
             sort=sort,
+            result_window=self.MAX_RESULT_WINDOW,
             track_total_hits=True,
         )
 

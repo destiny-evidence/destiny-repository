@@ -25,6 +25,7 @@ from app.domain.references.repository import (
     ReferenceESRepository,
     ReferenceSQLRepository,
 )
+from app.domain.references.services.search_service import SearchService
 from tests.factories import (
     AbstractContentEnhancementFactory,
     AnnotationEnhancementFactory,
@@ -336,10 +337,13 @@ async def test_pagination(
 async def test_pagination_with_page_size(
     client: AsyncClient,
     search_references: list,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Paging at a custom size visits every match once."""
+    """Paging at a custom size visits every match in the window once."""
+    # 25 references match; the last page straddles the window.
+    monkeypatch.setattr(SearchService, "MAX_RESULT_WINDOW", 24)
     seen = []
-    for page, expected_count in ((1, 10), (2, 10), (3, 5)):
+    for page, expected_count in ((1, 10), (2, 10), (3, 4)):
         response = await client.get(
             "/v1/references/search/",
             params={"q": "title:Pagination", "page": page, "page_size": 10},
@@ -349,7 +353,7 @@ async def test_pagination_with_page_size(
         assert data["page"]["count"] == expected_count
         seen += [reference["id"] for reference in data["references"]]
 
-    assert len(seen) == len(set(seen)) == 25
+    assert len(seen) == len(set(seen)) == 24
 
 
 async def test_exact_search_totals_above_result_window(
