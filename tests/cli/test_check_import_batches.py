@@ -89,13 +89,12 @@ def test_failed_batches_are_listed_with_their_files(
     assert rows[2]["batch_id"] not in output
 
 
-def test_a_failed_read_leaves_the_batch_file_as_it_was(
+def test_a_failed_read_keeps_the_statuses_read_before_it(
     httpx2_mock: HTTPXMock, tmp_path: Path
 ) -> None:
-    """An API error stops the check before it rewrites anything."""
+    """The next check then starts from the batch that failed, not the first."""
     batch_file = tmp_path / "batches.csv"
     rows = _write_batch_file(batch_file, ["created", "created"])
-    before = batch_file.read_text()
     _mock_batch_status(httpx2_mock, rows[0], "completed")
     httpx2_mock.add_response(
         method="GET",
@@ -107,7 +106,27 @@ def test_a_failed_read_leaves_the_batch_file_as_it_was(
     with local_client(DEST_URL) as client, pytest.raises(httpx2.HTTPStatusError):
         check_import_batches(client, batch_file)
 
-    assert batch_file.read_text() == before
+    with batch_file.open() as updated:
+        assert [row["status"] for row in csv.DictReader(updated)] == [
+            "completed",
+            "created",
+        ]
+
+
+def test_status_reads_wait_longer_than_the_client_default(
+    httpx2_mock: HTTPXMock, tmp_path: Path
+) -> None:
+    """The default gives up before a slow production status read finishes."""
+    batch_file = tmp_path / "batches.csv"
+    rows = _write_batch_file(batch_file, ["created"])
+    _mock_batch_status(httpx2_mock, rows[0], "completed")
+
+    with local_client(DEST_URL) as client:
+        check_import_batches(client, batch_file)
+        default_read_timeout = client.timeout.read
+
+    (request,) = httpx2_mock.get_requests()
+    assert request.extensions["timeout"]["read"] > default_read_timeout
 
 
 def test_a_batch_file_with_no_batches_is_summarised(

@@ -25,23 +25,25 @@ def check_import_batches(client: httpx2.Client, batch_file: Path) -> None:
     with batch_file.open(newline="") as ledger:
         rows = list(csv.DictReader(ledger))
 
-    for row in rows:
-        if row["status"] in FINISHED:
-            continue
-        response = client.get(
-            f"/imports/records/{row['import_record_id']}/batches/{row['batch_id']}/"
-        )
-        response.raise_for_status()
-        row["status"] = ImportBatchRead.model_validate(response.json()).status
-        # A fresh batch's status can take a minute to read on production, and the
-        # batches after one still in progress are rarely further along.
-        if row["status"] not in FINISHED:
-            break
-
-    with batch_file.open("w", newline="") as ledger:
-        writer = csv.DictWriter(ledger, fieldnames=BATCH_FILE_FIELDS)
-        writer.writeheader()
-        writer.writerows(rows)
+    try:
+        for row in rows:
+            if row["status"] in FINISHED:
+                continue
+            # A status read has taken over a minute on production, so stop at the first
+            # batch still in progress: the ones after it are rarely further along.
+            response = client.get(
+                f"/imports/records/{row['import_record_id']}/batches/{row['batch_id']}/",
+                timeout=120,
+            )
+            response.raise_for_status()
+            row["status"] = ImportBatchRead.model_validate(response.json()).status
+            if row["status"] not in FINISHED:
+                break
+    finally:
+        with batch_file.open("w", newline="") as ledger:
+            writer = csv.DictWriter(ledger, fieldnames=BATCH_FILE_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
 
     counts = Counter(row["status"] for row in rows)
     unfinished = sum(n for status, n in counts.items() if status not in FINISHED)
