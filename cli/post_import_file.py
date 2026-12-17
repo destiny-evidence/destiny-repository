@@ -144,17 +144,13 @@ def post_import_file(  # noqa: PLR0913
     print("Import process complete.")
 
 
-def argument_parser() -> ApiArgumentParser:
-    """Parse the environment and import file details."""
-    parser = ApiArgumentParser(
-        description="Posts a single file to the Destiny API for import."
-    )
-    parser.add_argument("--file-url", required=True, help="URL of the file to import")
+def add_import_record_arguments(parser: ApiArgumentParser) -> None:
+    """Add the details stored on the import record."""
     parser.add_argument(
         "--expected-reference-count",
         type=int,
         required=True,
-        help="Expected number of references in the import file",
+        help="Expected number of references in the import",
     )
     parser.add_argument(
         "--processor-name",
@@ -179,6 +175,15 @@ def argument_parser() -> ApiArgumentParser:
             "(e.g. reason for importing, known issues)."
         ),
     )
+
+
+def argument_parser() -> ApiArgumentParser:
+    """Parse the environment and import file details."""
+    parser = ApiArgumentParser(
+        description="Posts a single file to the Destiny API for import."
+    )
+    parser.add_argument("--file-url", required=True, help="URL of the file to import")
+    add_import_record_arguments(parser)
     parser.add_argument(
         "--poll-interval",
         type=float,
