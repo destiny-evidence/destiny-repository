@@ -14,6 +14,7 @@ import csv
 import shlex
 import sys
 from pathlib import Path
+from uuid import UUID
 
 import httpx2
 from destiny_sdk.imports import ImportBatchIn
@@ -71,7 +72,7 @@ def post_import_files(  # noqa: PLR0913
     processor_version: str,
     source_name: str,
     notes: str | None = None,
-) -> Path:
+) -> UUID:
     """
     Register each file as a batch of one import record, then finalise it.
 
@@ -109,12 +110,14 @@ def post_import_files(  # noqa: PLR0913
         f"{len(file_urls)} batches registered under import record {import_record.id}, "
         f"listed in {batch_file}"
     )
-    return batch_file
+    return import_record.id
 
 
-def check_arguments(env: Environment, url: str | None, batch_file: Path) -> list[str]:
+def check_arguments(
+    env: Environment, url: str | None, import_record_id: UUID
+) -> list[str]:
     """Arguments for cli.check_import_batches that follow this run's batches."""
-    arguments = ["--env", env.value, "--batch-file", str(batch_file)]
+    arguments = ["--env", env.value, "--import-record-id", str(import_record_id)]
     if url:
         arguments += ["--url", url]
     return arguments
@@ -144,7 +147,7 @@ if __name__ == "__main__":
     try:
         file_urls = read_file_urls(args.url_file)
         with args.client as client:
-            batch_file = post_import_files(
+            import_record_id = post_import_files(
                 client=client,
                 file_urls=file_urls,
                 batch_dir=args.url_file.parent,
@@ -160,5 +163,5 @@ if __name__ == "__main__":
 
     print(
         "Follow the batches with:\n  uv run python -m cli.check_import_batches "
-        + shlex.join(check_arguments(args.env, args.url, batch_file))
+        + shlex.join(check_arguments(args.env, args.url, import_record_id))
     )

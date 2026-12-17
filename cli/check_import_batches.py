@@ -1,81 +1,54 @@
 """
-A utility to follow the batches of an import posted by cli.post_import_files.
+A utility to follow the batches of an import record.
 
-Each run reads the unfinished batches in the batch file in turn, writes their statuses
-back to it and summarises them. Finished batches are never read again.
+Reads every batch's status in one request and summarises them, naming the batches
+that failed.
 """
 
 # ruff: noqa: T201
-import csv
 import sys
 from collections import Counter
-from pathlib import Path
+from uuid import UUID
 
 import httpx2
 from destiny_sdk.imports import ImportBatchRead, ImportBatchStatus
 
 from cli.client import ApiArgumentParser
-from cli.post_import_files import BATCH_FILE_FIELDS
+from cli.post_import_file import without_query
 
 FINISHED = ImportBatchStatus.get_terminal_statuses()
 
 
-def check_import_batches(client: httpx2.Client, batch_file: Path) -> None:
-    """Update the batch file's statuses from the API and summarise them."""
-    with batch_file.open(newline="") as ledger:
-        reader = csv.DictReader(ledger)
-        if reader.fieldnames != BATCH_FILE_FIELDS:
-            msg = f"{batch_file} is not a batch file written by cli.post_import_files."
-            raise ValueError(msg)
-        rows = list(reader)
+def check_import_batches(client: httpx2.Client, import_record_id: UUID) -> None:
+    """Summarise the statuses of an import record's batches."""
+    # Statuses are derived from every batch's results in one query, which has
+    # taken minutes on production.
+    response = client.get(f"/imports/records/{import_record_id}/batches/", timeout=600)
+    response.raise_for_status()
+    batches = [ImportBatchRead.model_validate(batch) for batch in response.json()]
 
-    try:
-        for row in rows:
-            if row["status"] in FINISHED:
-                continue
-            # A status read has taken over a minute on production, so stop at the first
-            # batch still in progress: the ones after it are rarely further along.
-            response = client.get(
-                f"/imports/records/{row['import_record_id']}/batches/{row['batch_id']}/",
-                timeout=120,
-            )
-            response.raise_for_status()
-            row["status"] = ImportBatchRead.model_validate(response.json()).status
-            if row["status"] not in FINISHED:
-                break
-    finally:
-        with batch_file.open("w", newline="") as ledger:
-            writer = csv.DictWriter(ledger, fieldnames=BATCH_FILE_FIELDS)
-            writer.writeheader()
-            writer.writerows(rows)
-
-    counts = Counter(row["status"] for row in rows)
+    counts = Counter(batch.status for batch in batches)
     unfinished = sum(n for status, n in counts.items() if status not in FINISHED)
     print(
-        f"{len(rows)} batches, {unfinished} not finished: "
+        f"{len(batches)} batches, {unfinished} not finished: "
         + ", ".join(f"{n} {status}" for status, n in counts.items())
     )
-    stopped_at = next((row for row in rows if row["status"] not in FINISHED), None)
-    if stopped_at:
-        print(
-            f"Stopped at batch {stopped_at['batch_id']}, {stopped_at['file']}, still "
-            f"{stopped_at['status']}; the batches after it were not read this run."
-        )
-    for row in rows:
-        if row["status"] in FINISHED - {ImportBatchStatus.COMPLETED}:
-            print(f"{row['status']}: batch {row['batch_id']}, {row['file']}")
+    for batch in batches:
+        if batch.status in FINISHED - {ImportBatchStatus.COMPLETED}:
+            print(
+                f"{batch.status}: batch {batch.id}, "
+                f"{without_query(str(batch.storage_url))}"
+            )
 
 
 def argument_parser() -> ApiArgumentParser:
-    """Parse the environment and the batch file."""
-    parser = ApiArgumentParser(
-        description="Follows the batches of an import posted by cli.post_import_files."
-    )
+    """Parse the environment and the import record."""
+    parser = ApiArgumentParser(description="Follows the batches of an import record.")
     parser.add_argument(
-        "--batch-file",
-        type=Path,
+        "--import-record-id",
+        type=UUID,
         required=True,
-        help="The batch file written by cli.post_import_files; updated in place.",
+        help="The import record whose batches to summarise.",
     )
     return parser
 
@@ -85,7 +58,7 @@ if __name__ == "__main__":
 
     try:
         with args.client as client:
-            check_import_batches(client, args.batch_file)
-    except (httpx2.HTTPError, ValueError) as exc:
+            check_import_batches(client, args.import_record_id)
+    except httpx2.HTTPError as exc:
         print(f"Check failed: {exc}")
         sys.exit(1)

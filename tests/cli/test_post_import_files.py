@@ -52,7 +52,7 @@ def test_every_file_becomes_a_batch_of_one_finalised_record(
     mock_registration(record_id, batch_ids, FILE_URLS[0])
 
     with local_client(DEST_URL) as client:
-        batch_file = post_import_files(
+        returned_id = post_import_files(
             client=client, file_urls=FILE_URLS, batch_dir=tmp_path, **RECORD_DETAILS
         )
 
@@ -68,7 +68,8 @@ def test_every_file_becomes_a_batch_of_one_finalised_record(
     assert calls.count(("POST", "/v1/imports/records/")) == 1
     assert batch_urls == FILE_URLS
     assert calls[-1] == ("PATCH", f"/v1/imports/records/{record_id}/finalise/")
-    assert batch_file == tmp_path / f"import-record-{record_id}-batches.csv"
+    assert returned_id == record_id
+    batch_file = tmp_path / f"import-record-{record_id}-batches.csv"
     with batch_file.open() as ledger:
         assert list(csv.DictReader(ledger)) == [
             {
@@ -166,19 +167,19 @@ def test_each_batch_is_on_disk_before_the_next_registers(
 
 
 @pytest.mark.parametrize("url", [DEST_URL, None])
-def test_the_follow_up_check_targets_the_same_api_and_batch_file(
-    url: str | None, tmp_path: Path
+def test_the_follow_up_check_targets_the_same_api_and_record(
+    url: str | None,
 ) -> None:
-    """The printed check command keeps any --url override and the batch file."""
-    batch_file = tmp_path / "signed links" / "import-record-1-batches.csv"
-    printed = shlex.join(check_arguments(Environment.LOCAL, url, batch_file))
+    """The printed check command keeps any --url override and the record."""
+    record_id = uuid7()
+    printed = shlex.join(check_arguments(Environment.LOCAL, url, record_id))
 
     parsed = check_argument_parser().parse_args(shlex.split(printed))
 
-    assert (parsed.env, parsed.url, parsed.batch_file) == (
+    assert (parsed.env, parsed.url, parsed.import_record_id) == (
         Environment.LOCAL,
         url,
-        batch_file,
+        record_id,
     )
 
 
