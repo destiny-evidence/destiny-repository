@@ -21,6 +21,7 @@ from destiny_sdk.imports import (
     ImportRecordIn,
     ImportRecordRead,
 )
+from pydantic import ValidationError
 
 from cli.client import ApiArgumentParser
 from cli.get_import_batch_summary import check_import_batch_status
@@ -62,12 +63,16 @@ def register_import_batch(
 ) -> ImportBatchRead:
     """Register an import batch for the given file URL."""
     file_name = without_query(file_url)
+    try:
+        import_batch_in = ImportBatchIn(storage_url=file_url)
+    except ValidationError:
+        msg = f"Not a valid file URL: {file_name}"
+        # The validation error repeats the URL, signature included.
+        raise ValueError(msg) from None
     print(f"Registering import batch for file: {file_name}")
     response = client.post(
         f"/imports/records/{import_record_id}/batches/",
-        json=ImportBatchIn(
-            storage_url=file_url,
-        ).model_dump(mode="json"),
+        json=import_batch_in.model_dump(mode="json"),
     )
     response.raise_for_status()
     import_batch = ImportBatchRead.model_validate(response.json())

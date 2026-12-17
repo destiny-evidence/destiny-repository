@@ -1,11 +1,12 @@
 """Tests for posting a single file for import."""
 
+import traceback
 from collections.abc import Callable
 from uuid import UUID, uuid7
 
 import pytest
 
-from cli.post_import_file import post_import_file
+from cli.post_import_file import post_import_file, register_import_batch
 from tests.cli.conftest import DEST_URL, local_client
 
 SIGNED_URL = (
@@ -34,3 +35,18 @@ def test_a_signed_url_is_never_printed(
     output = capsys.readouterr().out
     assert "SECRET" not in output
     assert "files/part_1.jsonl" in output
+
+
+def test_an_invalid_signed_url_is_refused_without_its_signature() -> None:
+    """The refusal, traceback included, names the file but not the signature."""
+    malformed = "htps//store.blob.core.windows.net/files/part_1.jsonl?sig=SECRET"
+
+    with (
+        local_client(DEST_URL) as client,
+        pytest.raises(ValueError, match="Not a valid file URL") as refused,
+    ):
+        register_import_batch(client, uuid7(), malformed)
+
+    shown = "".join(traceback.format_exception(refused.value))
+    assert "SECRET" not in shown
+    assert "files/part_1.jsonl" in shown
