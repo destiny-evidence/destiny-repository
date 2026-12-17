@@ -76,7 +76,6 @@ def test_every_file_becomes_a_batch_of_one_finalised_record(
                 "import_record_id": str(record_id),
                 "batch_id": str(batch_id),
                 "file": f"https://store.blob.core.windows.net/files/part_{n}.jsonl",
-                "status": "created",
             }
             for n, batch_id in enumerate(batch_ids, start=1)
         ]
@@ -126,6 +125,8 @@ def test_a_registration_stopped_part_way_says_how_to_recover(  # noqa: PLR0913
     output = capsys.readouterr().out
     assert f"{record_id} is not finalised" in output
     assert str(batch_file) in output
+    recovery = output.partition("Registration stopped part way")[2]
+    assert FILE_URLS[1].partition("?")[0] in recovery
 
 
 def test_each_batch_is_on_disk_before_the_next_registers(
@@ -198,6 +199,10 @@ def test_a_url_file_yields_its_urls_without_blank_lines(tmp_path: Path) -> None:
         ([FILE_URLS[0], "", "htps//store/part_3.jsonl?sig=s3"], "Line 3 is not"),
         ([FILE_URLS[0], "sig=s9"], "Line 2 is not"),
         ([FILE_URLS[0], FILE_URLS[0].replace("sig=s1", "sig=s9")], "Lines 1 and 2"),
+        (
+            [FILE_URLS[0], FILE_URLS[0].replace("store.", "Store.", 1)],
+            "Lines 1 and 2",
+        ),
     ],
 )
 def test_an_unusable_url_file_is_refused_without_its_signatures(

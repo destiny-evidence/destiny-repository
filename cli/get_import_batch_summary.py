@@ -57,7 +57,7 @@ if __name__ == "__main__":
                 import_batch_id=args.import_batch_id,
             )
 
-        print(import_batch_summary)
+        print(import_batch_summary.model_dump(exclude={"storage_url"}))
 
     except (httpx2.HTTPError, ValidationError) as exc:
         print(f"Getting batch summary failed: {exc}")

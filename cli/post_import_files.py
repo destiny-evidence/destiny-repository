@@ -30,7 +30,7 @@ from cli.post_import_file import (
     without_query,
 )
 
-BATCH_FILE_FIELDS = ["import_record_id", "batch_id", "file", "status"]
+BATCH_FILE_FIELDS = ["import_record_id", "batch_id", "file"]
 
 
 def read_file_urls(url_file: Path) -> list[str]:
@@ -43,12 +43,12 @@ def read_file_urls(url_file: Path) -> list[str]:
             if not file_url:
                 continue
             try:
-                ImportBatchIn(storage_url=file_url)
+                import_batch_in = ImportBatchIn(storage_url=file_url)
             except ValidationError:
                 # Named by number only: a malformed line can still hold a signature.
                 msg = f"Line {number} is not a valid file URL."
                 raise ValueError(msg) from None
-            file_name = without_query(file_url)
+            file_name = without_query(str(import_batch_in.storage_url))
             if file_name in first_line_of:
                 msg = (
                     f"Lines {first_line_of[file_name]} and {number} name the same "
@@ -93,16 +93,15 @@ def post_import_files(  # noqa: PLR0913
         try:
             for file_url in file_urls:
                 batch = register_import_batch(client, import_record.id, file_url)
-                writer.writerow(
-                    [import_record.id, batch.id, without_query(file_url), batch.status]
-                )
+                writer.writerow([import_record.id, batch.id, without_query(file_url)])
                 ledger.flush()
         except BaseException:
             print(
                 f"Registration stopped part way: import record {import_record.id} is "
                 f"not finalised, and {batch_file} lists the batches registered so far. "
-                "The file being registered when it stopped may have registered too: "
-                "check the record's batches before registering the files not listed."
+                f"It stopped registering {without_query(file_url)}: if the record has "
+                "a batch for it that stays created, it was not queued, so register "
+                "that file again with the files not listed."
             )
             raise
     finalise_import_record(client, import_record.id)
