@@ -951,8 +951,8 @@ resource "azurerm_container_app_job" "scheduled_jobs" {
   )
 
   schedule_trigger_config {
-    # A job's schedule can't be switched off, and recreating the job would lose its deployed image, so maintenance moves the next run to 29 February.
-    cron_expression          = var.db_maintenance ? "0 0 29 2 *" : each.value.cron_expression
+    # A job's schedule can't be switched off, and recreating the job would lose its deployed image, so maintenance sets it to 30 February, which never comes.
+    cron_expression          = var.db_maintenance ? "0 0 30 2 *" : each.value.cron_expression
     parallelism              = 1
     replica_completion_count = 1
   }
