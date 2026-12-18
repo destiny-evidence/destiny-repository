@@ -10,7 +10,6 @@ It does not wait for the batches to finish.
 """
 
 # ruff: noqa: T201
-import csv
 import shlex
 import sys
 from pathlib import Path
@@ -29,8 +28,6 @@ from cli.post_import_file import (
     register_import_record,
     without_query,
 )
-
-BATCH_FILE_FIELDS = ["import_record_id", "batch_id", "file"]
 
 
 def read_file_urls(url_file: Path) -> list[str]:
@@ -66,18 +63,13 @@ def read_file_urls(url_file: Path) -> list[str]:
 def post_import_files(  # noqa: PLR0913
     client: httpx2.Client,
     file_urls: list[str],
-    batch_dir: Path,
     expected_reference_count: int,
     processor_name: str,
     processor_version: str,
     source_name: str,
     notes: str | None = None,
 ) -> UUID:
-    """
-    Register each file as a batch of one import record, then finalise it.
-
-    Each batch is listed, as it is registered, in a batch file in ``batch_dir``.
-    """
+    """Register each file as a batch of one import record, then finalise it."""
     import_record = register_import_record(
         client,
         expected_reference_count,
@@ -86,29 +78,21 @@ def post_import_files(  # noqa: PLR0913
         source_name,
         notes=notes,
     )
-    batch_file = batch_dir / f"import-record-{import_record.id}-batches.csv"
-    with batch_file.open("w", newline="") as ledger:
-        writer = csv.writer(ledger)
-        writer.writerow(BATCH_FILE_FIELDS)
-        try:
-            for file_url in file_urls:
-                batch = register_import_batch(client, import_record.id, file_url)
-                writer.writerow([import_record.id, batch.id, without_query(file_url)])
-                ledger.flush()
-        except BaseException:
-            print(
-                f"Registration stopped part way: import record {import_record.id} is "
-                f"not finalised, and {batch_file} lists the batches registered so far. "
-                f"It stopped registering {without_query(file_url)}: if the record has "
-                "a batch for it that stays created, it was not queued, so register "
-                "that file again with the files not listed."
-            )
-            raise
+    try:
+        for file_url in file_urls:
+            register_import_batch(client, import_record.id, file_url)
+    except BaseException:
+        print(
+            f"Registration stopped at {without_query(file_url)}: import record "
+            f"{import_record.id} is not finalised. The files listed before it were "
+            "registered and those after it were not sent. That file may have a batch "
+            "even so: register it again only if the record still has none for it a "
+            "few minutes later, as two imports of the same lines running together can "
+            "both miss the exact-duplicate check."
+        )
+        raise
     finalise_import_record(client, import_record.id)
-    print(
-        f"{len(file_urls)} batches registered under import record {import_record.id}, "
-        f"listed in {batch_file}"
-    )
+    print(f"{len(file_urls)} batches registered under import record {import_record.id}")
     return import_record.id
 
 
@@ -131,10 +115,7 @@ def argument_parser() -> ApiArgumentParser:
         "--url-file",
         type=Path,
         required=True,
-        help=(
-            "Path to a file of newline-delimited URLs of the files to import. "
-            "The batch file is written beside it."
-        ),
+        help="Path to a file of newline-delimited URLs of the files to import.",
     )
     add_import_record_arguments(parser)
     return parser
@@ -149,7 +130,6 @@ if __name__ == "__main__":
             import_record_id = post_import_files(
                 client=client,
                 file_urls=file_urls,
-                batch_dir=args.url_file.parent,
                 expected_reference_count=args.expected_reference_count,
                 processor_name=args.processor_name,
                 processor_version=args.processor_version,

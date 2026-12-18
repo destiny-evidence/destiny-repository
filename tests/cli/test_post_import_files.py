@@ -1,6 +1,5 @@
 """Tests for posting several files as one import."""
 
-import csv
 import json
 import runpy
 import shlex
@@ -47,15 +46,14 @@ RECORD_DETAILS: RecordDetails = {
 def test_every_file_becomes_a_batch_of_one_finalised_record(
     httpx2_mock: HTTPXMock,
     mock_registration: Callable[[UUID, list[UUID], str], None],
-    tmp_path: Path,
 ) -> None:
-    """A batch per file under one record, finalised once all are added and listed."""
+    """A batch per file under one record, finalised once all are added."""
     record_id, batch_ids = uuid7(), [uuid7(), uuid7()]
     mock_registration(record_id, batch_ids, FILE_URLS[0])
 
     with local_client(DEST_URL) as client:
         returned_id = post_import_files(
-            client=client, file_urls=FILE_URLS, batch_dir=tmp_path, **RECORD_DETAILS
+            client=client, file_urls=FILE_URLS, **RECORD_DETAILS
         )
 
     requests = httpx2_mock.get_requests()
@@ -71,16 +69,6 @@ def test_every_file_becomes_a_batch_of_one_finalised_record(
     assert batch_urls == FILE_URLS
     assert calls[-1] == ("PATCH", f"/v1/imports/records/{record_id}/finalise/")
     assert returned_id == record_id
-    batch_file = tmp_path / f"import-record-{record_id}-batches.csv"
-    with batch_file.open() as ledger:
-        assert list(csv.DictReader(ledger)) == [
-            {
-                "import_record_id": str(record_id),
-                "batch_id": str(batch_id),
-                "file": f"https://store.blob.core.windows.net/files/part_{n}.jsonl",
-            }
-            for n, batch_id in enumerate(batch_ids, start=1)
-        ]
 
 
 def _server_error(_request: httpx2.Request) -> httpx2.Response:
@@ -96,15 +84,14 @@ def _interrupt(_request: httpx2.Request) -> httpx2.Response:
     ("second_registration", "stop"),
     [(_server_error, httpx2.HTTPStatusError), (_interrupt, KeyboardInterrupt)],
 )
-def test_a_registration_stopped_part_way_says_how_to_recover(  # noqa: PLR0913
+def test_a_registration_stopped_part_way_says_how_to_recover(
     second_registration: Callable[[httpx2.Request], httpx2.Response],
     stop: type[BaseException],
     httpx2_mock: HTTPXMock,
     mock_registration: Callable[[UUID, list[UUID], str], None],
-    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Registered batches stay listed, nothing finalises, and the record is named."""
+    """Nothing finalises, and the record and the file it stopped at are named."""
     record_id, first_batch_id = uuid7(), uuid7()
     mock_registration(record_id, [first_batch_id], FILE_URLS[0])
     httpx2_mock.add_callback(
@@ -114,60 +101,14 @@ def test_a_registration_stopped_part_way_says_how_to_recover(  # noqa: PLR0913
     )
 
     with local_client(DEST_URL) as client, pytest.raises(stop):
-        post_import_files(
-            client=client, file_urls=FILE_URLS, batch_dir=tmp_path, **RECORD_DETAILS
-        )
+        post_import_files(client=client, file_urls=FILE_URLS, **RECORD_DETAILS)
 
-    batch_file = tmp_path / f"import-record-{record_id}-batches.csv"
-    with batch_file.open() as ledger:
-        assert [row["batch_id"] for row in csv.DictReader(ledger)] == [
-            str(first_batch_id)
-        ]
     assert all(request.method != "PATCH" for request in httpx2_mock.get_requests())
     output = capsys.readouterr().out
     assert f"{record_id} is not finalised" in output
-    assert str(batch_file) in output
-    recovery = output.partition("Registration stopped part way")[2]
+    recovery = output.partition("Registration stopped")[2]
     assert FILE_URLS[1].partition("?")[0] in recovery
     assert "sig=" not in output
-
-
-def test_each_batch_is_on_disk_before_the_next_registers(
-    httpx2_mock: HTTPXMock,
-    mock_registration: Callable[[UUID, list[UUID], str], None],
-    tmp_path: Path,
-) -> None:
-    """So a run killed outright still lists every batch it registered."""
-    record_id, batch_ids = uuid7(), [uuid7(), uuid7()]
-    mock_registration(record_id, batch_ids[:1], FILE_URLS[0])
-    on_disk: list[str] = []
-
-    def second_registration(_request: httpx2.Request) -> httpx2.Response:
-        batch_file = tmp_path / f"import-record-{record_id}-batches.csv"
-        with batch_file.open() as ledger:
-            on_disk.extend(row["batch_id"] for row in csv.DictReader(ledger))
-        return httpx2.Response(
-            202,
-            json={
-                "id": str(batch_ids[1]),
-                "storage_url": FILE_URLS[1],
-                "import_record_id": str(record_id),
-                "status": "created",
-            },
-        )
-
-    httpx2_mock.add_callback(
-        second_registration,
-        method="POST",
-        url=f"{DEST_URL}/imports/records/{record_id}/batches/",
-    )
-
-    with local_client(DEST_URL) as client:
-        post_import_files(
-            client=client, file_urls=FILE_URLS, batch_dir=tmp_path, **RECORD_DETAILS
-        )
-
-    assert on_disk == [str(batch_ids[0])]
 
 
 @pytest.mark.parametrize("url", [DEST_URL, None])
@@ -238,7 +179,7 @@ def _run_command(monkeypatch: pytest.MonkeyPatch, url_file: Path) -> None:
     runpy.run_module("cli.post_import_files", run_name="__main__")
 
 
-def test_the_command_registers_beside_the_url_file_and_prints_its_check(
+def test_the_command_registers_the_url_file_and_prints_its_check(
     httpx2_mock: HTTPXMock,
     mock_registration: Callable[[UUID, list[UUID], str], None],
     monkeypatch: pytest.MonkeyPatch,
@@ -248,15 +189,13 @@ def test_the_command_registers_beside_the_url_file_and_prints_its_check(
     """The count defaults to unknown, and the check keeps the API override."""
     record_id = uuid7()
     mock_registration(record_id, [uuid7(), uuid7()], FILE_URLS[0])
-    url_file = tmp_path / "links" / "urls.txt"
-    url_file.parent.mkdir()
+    url_file = tmp_path / "urls.txt"
     url_file.write_text("\n".join(FILE_URLS) + "\n")
 
     _run_command(monkeypatch, url_file)
 
     record_request = json.loads(httpx2_mock.get_requests()[0].content)
     assert record_request["expected_reference_count"] == -1
-    assert (url_file.parent / f"import-record-{record_id}-batches.csv").is_file()
     printed = capsys.readouterr().out.rpartition("cli.check_import_batches ")[2]
     assert shlex.split(printed) == shlex.split(
         shlex.join(check_arguments(Environment.LOCAL, DEST_URL, record_id))

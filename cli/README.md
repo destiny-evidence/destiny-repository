@@ -37,7 +37,7 @@ You will need to be assigned the `import.writer` role for destiny repository to 
 uv run python -m cli.post_import_files --url-file URL_FILE --processor-name "NAME" --processor-version "VERSION" --source-name "SOURCE" --env ENVIRONMENT
 ```
 
-It writes `import-record-<id>-batches.csv` beside `URL_FILE`, listing each batch as it registers, so keep both outside the repository if the URLs are signed. It then prints the command that follows the batches:
+It then prints the command that follows the batches:
 
 ```sh
 uv run python -m cli.check_import_batches --import-record-id IMPORT_RECORD_ID --env ENVIRONMENT
