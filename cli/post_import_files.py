@@ -87,21 +87,23 @@ def post_import_files(  # noqa: PLR0913
             f"Registration stopped at {without_query(file_url)}: import record "
             f"{import_record.id} is not finalised. The files listed before it were "
             "registered and those after it were not sent. That file may have a batch "
-            "even so: register it again only if, a few minutes later, this still "
-            "finds none for it, as two imports of the same lines running together "
-            "can both miss the exact-duplicate check:\n"
-            "  uv run python -m cli.check_import_batches "
+            "even so. Check with:\n  uv run python -m cli.check_import_batches "
             + shlex.join(
                 check_arguments(env, url, import_record.id, without_query(file_url))
             )
+            + "\nRegister it again only if, a few minutes later, this still finds no "
+            "batch for it, as two imports of the same lines running together can both "
+            "miss the exact-duplicate check. A batch for it that stays created after "
+            "the record's other batches finish needs investigating, not registering "
+            "again."
         )
         raise
-    finalise_import_record(client, import_record.id)
     print(
         f"{len(file_urls)} batches registered under import record {import_record.id}."
         "\nFollow the batches with:\n  uv run python -m cli.check_import_batches "
         + shlex.join(check_arguments(env, url, import_record.id))
     )
+    finalise_import_record(client, import_record.id)
 
 
 def check_arguments(

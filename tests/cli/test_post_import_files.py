@@ -116,7 +116,7 @@ def test_a_registration_stopped_part_way_says_how_to_recover(
     output = capsys.readouterr().out
     assert f"{record_id} is not finalised" in output
     recovery = output.partition("Registration stopped")[2]
-    printed = recovery.rpartition("cli.check_import_batches ")[2]
+    printed = recovery.partition("cli.check_import_batches ")[2].splitlines()[0]
     parsed = check_argument_parser().parse_args(shlex.split(printed))
     assert (parsed.url, parsed.import_record_id, parsed.file) == (
         DEST_URL,
@@ -124,6 +124,33 @@ def test_a_registration_stopped_part_way_says_how_to_recover(
         FILE_URLS[1].partition("?")[0],
     )
     assert "sig=" not in output
+
+
+@pytest.mark.httpx2_mock(assert_all_responses_were_requested=False)
+def test_a_failed_finalise_still_prints_the_check(
+    httpx2_mock: HTTPXMock,
+    mock_registration: Callable[[UUID, list[UUID], str], None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every batch is in by then, so the file must not be registered again."""
+    record_id = uuid7()
+    httpx2_mock.add_callback(
+        _server_error,
+        method="PATCH",
+        url=f"{DEST_URL}/imports/records/{record_id}/finalise/",
+    )
+    mock_registration(record_id, [uuid7(), uuid7()], FILE_URLS[0])
+
+    with local_client(DEST_URL) as client, pytest.raises(httpx2.HTTPStatusError):
+        post_import_files(
+            client=client,
+            file_urls=FILE_URLS,
+            env=Environment.LOCAL,
+            url=DEST_URL,
+            **RECORD_DETAILS,
+        )
+
+    assert f"--import-record-id {record_id}" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("url", [DEST_URL, None])
@@ -211,7 +238,8 @@ def test_the_command_registers_the_url_file_and_prints_its_check(
 
     record_request = json.loads(httpx2_mock.get_requests()[0].content)
     assert record_request["expected_reference_count"] == -1
-    printed = capsys.readouterr().out.rpartition("cli.check_import_batches ")[2]
+    output = capsys.readouterr().out
+    printed = output.partition("cli.check_import_batches ")[2].splitlines()[0]
     assert shlex.split(printed) == shlex.split(
         shlex.join(check_arguments(Environment.LOCAL, DEST_URL, record_id))
     )

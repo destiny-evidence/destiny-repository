@@ -49,7 +49,8 @@ def register_import_record(  # noqa: PLR0913
     )
     response.raise_for_status()
     import_record = ImportRecordRead.model_validate(response.json())
-    print(f"Import record {import_record.id} registered.")
+    # Flushed so a killed run still leaves the record id when output is piped.
+    print(f"Import record {import_record.id} registered.", flush=True)
     return import_record
 
 
