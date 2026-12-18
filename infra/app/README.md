@@ -116,15 +116,23 @@ Azure Database for PostgreSQL Flexible Server performs regular Zone-redundant ba
 
 Performing a PITR creates a new server in the same region as the source server. This can be done via the Azure Portal or via cli. For more info, see [Backup and restore in Azure Database for PostgreSQL flexible server](https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-backup-restore).
 
-If you need to restore a database from a backup, the new server will need to be brought under Terraform management. The recommended way to do this is to use `terraform import`. The high-level steps are:
+A restore always creates a new server, so the app then has to move onto it. Don't `terraform import` the new server over the current one: Terraform rejects that because the current server is already in its state, and an import run from a laptop doesn't get the Terraform Cloud variable sets. Instead, add the new server to the code alongside the current one, so the import runs in Terraform Cloud and the old server stays available for rollback:
 
-1. **Restore the database**: Follow the Azure documentation to perform a point-in-time restore. This will create a new PostgreSQL Flexible Server.
-2. **Login to Terraform Cloud**: Ensure you are logged into the correct Terraform Cloud organization by running `terraform login`.
-3. **Select the correct workspace**: When you run `terraform init`, you will be prompted to select a workspace. Make sure you select the workspace corresponding to the environment you are restoring.
-4. **Update Terraform state**: Use `terraform import` to update the state to point to the new server. This command is run locally but will modify the state file in your Terraform Cloud workspace. For more info, see [How to Import Resources into a Remote State Managed by Terraform Cloud](https://support.hashicorp.com/hc/en-us/articles/360061289934-How-to-Import-Resources-into-a-Remote-State-Managed-by-Terraform-Cloud). You will need the Azure resource ID of the new server. You can get this from the "Overview" page of the new server in the Azure Portal and then clicking JSON View. The command will look like: `terraform import azurerm_postgresql_flexible_server.this <new_server_resource_id>`.
-5. **Trigger and review plan**: After the import, you need to trigger a new run in Terraform Cloud to apply the consequential changes. You can do this by navigating to your workspace in the Terraform Cloud UI and queuing a new plan. Terraform will detect the new server's FQDN from the imported state and show a plan to update any resources that reference it (e.g., the `DB_CONFIG` environment variable). Review the plan to ensure the changes are expected.
-6. **Apply changes**: Apply the changes in the Terraform Cloud UI.
-7. **Decommission the old server**: Once you are happy that the application is working with the restored database, you can delete the old server. You can do this from the Azure Portal. You may need to temporarily remove the `prevent_destroy` lifecycle rule from the `azurerm_postgresql_flexible_server_database.this` resource in `main.tf` if you want to delete the old database via Terraform before the import.
+1. **Stop writes.** Pause the workers and make the database read-only.
+2. **Restore.** Run `az postgres flexible-server restore` with a new server name. Pick a time before the problem, or the latest time if you're only moving servers. Backups can be up to five minutes behind.
+3. **Import the new server.** Add it to the code as its own resource, with `import` blocks for the server, the database, the Entra admin and the server parameters Terraform manages, then apply.
+4. **Switch the app.** Point the app's connection settings, alerts and diagnostic settings at the new server and apply. Keep the old server read-only.
+5. **Check and reopen.** Check the data, and that the new server has its first backup. Then make it writable and unpause the workers.
+6. **Remove the old server** in a later change, once you no longer need to roll back.
+
+The move to Premium SSD v2 used this method: [#1156](https://github.com/destiny-evidence/destiny-repository/pull/1156) adds the second server and the settings that switch between them, and its [runbook](https://github.com/destiny-evidence/destiny-repository/pull/1156#issuecomment-7575571670) has the commands and checks for each step. Timings are on [#769](https://github.com/destiny-evidence/destiny-repository/issues/769).
+
+A restored server:
+
+- starts writable, whatever the source server's read-only setting was, so nothing should connect to it until Terraform has made it read-only;
+- has a new hostname, and may be in a different availability zone or on a newer Postgres minor version;
+- starts its backup history again, from a first backup Azure takes by itself shortly after the restore;
+- may refuse changes to high availability, IOPS or throughput until Azure has finished copying its disk, if it's on Premium SSD v2.
 
 #### Storage Account
 
