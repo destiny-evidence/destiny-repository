@@ -21,6 +21,7 @@ from destiny_sdk.imports import (
     ImportRecordIn,
     ImportRecordRead,
 )
+from pydantic import ValidationError
 
 from cli.client import ApiArgumentParser
 from cli.get_import_batch_summary import check_import_batch_status
@@ -48,24 +49,40 @@ def register_import_record(  # noqa: PLR0913
     )
     response.raise_for_status()
     import_record = ImportRecordRead.model_validate(response.json())
-    print(f"Import record {import_record.id} registered.")
+    # Flushed so a killed run still leaves the record id when output is piped.
+    print(f"Import record {import_record.id} registered.", flush=True)
     return import_record
+
+
+def without_query(url: str) -> str:
+    """Drop the query string, which can carry a signature: a read credential."""
+    return url.partition("?")[0]
+
+
+def stored_file_name(file_url: str) -> str:
+    """Name a file as the API stores its URL, which normalises it, without the query."""
+    return without_query(str(ImportBatchIn(storage_url=file_url).storage_url))
 
 
 def register_import_batch(
     client: httpx2.Client, import_record_id: UUID, file_url: str
 ) -> ImportBatchRead:
     """Register an import batch for the given file URL."""
-    print(f"Registering import batch for file: {file_url}")
+    file_name = without_query(file_url)
+    try:
+        import_batch_in = ImportBatchIn(storage_url=file_url)
+    except ValidationError:
+        msg = f"Not a valid file URL: {file_name}"
+        # The validation error repeats the URL, signature included.
+        raise ValueError(msg) from None
+    print(f"Registering import batch for file: {file_name}")
     response = client.post(
         f"/imports/records/{import_record_id}/batches/",
-        json=ImportBatchIn(
-            storage_url=file_url,
-        ).model_dump(mode="json"),
+        json=import_batch_in.model_dump(mode="json"),
     )
     response.raise_for_status()
     import_batch = ImportBatchRead.model_validate(response.json())
-    print(f"Import batch {import_batch.id} registered for file {file_url}")
+    print(f"Import batch {import_batch.id} registered for file {file_name}")
     return import_batch
 
 
@@ -93,7 +110,7 @@ def poll_and_summarise(
         )
         response.raise_for_status()
         import_batch = ImportBatchRead.model_validate(response.json())
-        print(import_batch)
+        print(import_batch.model_dump(exclude={"storage_url"}))
         if import_batch.status in ImportBatchStatus.get_terminal_statuses():
             print("Import batch complete.")
             break
@@ -108,7 +125,7 @@ def poll_and_summarise(
         import_batch_id=import_batch_id,
     )
     print(f"Import batch {import_batch_id} summary:")
-    print(import_batch_summary)
+    print(import_batch_summary.model_dump(exclude={"storage_url"}))
 
 
 def post_import_file(  # noqa: PLR0913
@@ -142,17 +159,13 @@ def post_import_file(  # noqa: PLR0913
     print("Import process complete.")
 
 
-def argument_parser() -> ApiArgumentParser:
-    """Parse the environment and import file details."""
-    parser = ApiArgumentParser(
-        description="Posts a single file to the Destiny API for import."
-    )
-    parser.add_argument("--file-url", required=True, help="URL of the file to import")
+def add_import_record_arguments(parser: ApiArgumentParser) -> None:
+    """Add the details stored on the import record."""
     parser.add_argument(
         "--expected-reference-count",
         type=int,
-        required=True,
-        help="Expected number of references in the import file",
+        default=-1,
+        help="Expected number of references in the import (default -1: unknown)",
     )
     parser.add_argument(
         "--processor-name",
@@ -177,6 +190,15 @@ def argument_parser() -> ApiArgumentParser:
             "(e.g. reason for importing, known issues)."
         ),
     )
+
+
+def argument_parser() -> ApiArgumentParser:
+    """Parse the environment and import file details."""
+    parser = ApiArgumentParser(
+        description="Posts a single file to the Destiny API for import."
+    )
+    parser.add_argument("--file-url", required=True, help="URL of the file to import")
+    add_import_record_arguments(parser)
     parser.add_argument(
         "--poll-interval",
         type=float,

@@ -26,3 +26,21 @@ You will need to be assigned the `robot.writer` role for destiny repository to b
 ```sh
 uv run python -m cli.register_robot --name "NAME" --owner "OWNER" --description "DESCRIPTION" --env ENVIRONMENT
 ```
+
+### Importing Several Files
+
+Use the following command to register several files as one import, with a batch per file. `URL_FILE` lists one file URL per line.
+
+You will need to be assigned the `import.writer` role for destiny repository to be able to run this command.
+
+```sh
+uv run python -m cli.post_import_files --url-file URL_FILE --processor-name "NAME" --processor-version "VERSION" --source-name "SOURCE" --env ENVIRONMENT
+```
+
+It then prints the command that follows the batches:
+
+```sh
+uv run python -m cli.check_import_batches --import-record-id IMPORT_RECORD_ID --env ENVIRONMENT
+```
+
+Each run reads every batch's status in one request, summarises them and names any failed batch. Run it as often as you like. Add `--file URL` to name that file's batch instead, whatever its status, or to learn it has none: if registration stops part way, the command prints this form for the file it stopped at.
