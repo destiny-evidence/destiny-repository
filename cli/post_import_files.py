@@ -16,7 +16,6 @@ from pathlib import Path
 from uuid import UUID
 
 import httpx2
-from destiny_sdk.imports import ImportBatchIn
 from pydantic import ValidationError
 
 from app.core.config import Environment
@@ -26,6 +25,7 @@ from cli.post_import_file import (
     finalise_import_record,
     register_import_batch,
     register_import_record,
+    stored_file_name,
     without_query,
 )
 
@@ -40,12 +40,11 @@ def read_file_urls(url_file: Path) -> list[str]:
             if not file_url:
                 continue
             try:
-                import_batch_in = ImportBatchIn(storage_url=file_url)
+                file_name = stored_file_name(file_url)
             except ValidationError:
                 # Named by number only: a malformed line can still hold a signature.
                 msg = f"Line {number} is not a valid file URL."
                 raise ValueError(msg) from None
-            file_name = without_query(str(import_batch_in.storage_url))
             if file_name in first_line_of:
                 msg = (
                     f"Lines {first_line_of[file_name]} and {number} name the same "
@@ -63,12 +62,14 @@ def read_file_urls(url_file: Path) -> list[str]:
 def post_import_files(  # noqa: PLR0913
     client: httpx2.Client,
     file_urls: list[str],
+    env: Environment,
+    url: str | None,
     expected_reference_count: int,
     processor_name: str,
     processor_version: str,
     source_name: str,
     notes: str | None = None,
-) -> UUID:
+) -> None:
     """Register each file as a batch of one import record, then finalise it."""
     import_record = register_import_record(
         client,
@@ -86,23 +87,35 @@ def post_import_files(  # noqa: PLR0913
             f"Registration stopped at {without_query(file_url)}: import record "
             f"{import_record.id} is not finalised. The files listed before it were "
             "registered and those after it were not sent. That file may have a batch "
-            "even so: register it again only if the record still has none for it a "
-            "few minutes later, as two imports of the same lines running together can "
-            "both miss the exact-duplicate check."
+            "even so: register it again only if, a few minutes later, this still "
+            "finds none for it, as two imports of the same lines running together "
+            "can both miss the exact-duplicate check:\n"
+            "  uv run python -m cli.check_import_batches "
+            + shlex.join(
+                check_arguments(env, url, import_record.id, without_query(file_url))
+            )
         )
         raise
     finalise_import_record(client, import_record.id)
-    print(f"{len(file_urls)} batches registered under import record {import_record.id}")
-    return import_record.id
+    print(
+        f"{len(file_urls)} batches registered under import record {import_record.id}."
+        "\nFollow the batches with:\n  uv run python -m cli.check_import_batches "
+        + shlex.join(check_arguments(env, url, import_record.id))
+    )
 
 
 def check_arguments(
-    env: Environment, url: str | None, import_record_id: UUID
+    env: Environment,
+    url: str | None,
+    import_record_id: UUID,
+    file_name: str | None = None,
 ) -> list[str]:
     """Arguments for cli.check_import_batches that follow this run's batches."""
     arguments = ["--env", env.value, "--import-record-id", str(import_record_id)]
     if url:
         arguments += ["--url", url]
+    if file_name:
+        arguments += ["--file", file_name]
     return arguments
 
 
@@ -127,9 +140,11 @@ if __name__ == "__main__":
     try:
         file_urls = read_file_urls(args.url_file)
         with args.client as client:
-            import_record_id = post_import_files(
+            post_import_files(
                 client=client,
                 file_urls=file_urls,
+                env=args.env,
+                url=args.url,
                 expected_reference_count=args.expected_reference_count,
                 processor_name=args.processor_name,
                 processor_version=args.processor_version,
@@ -139,8 +154,3 @@ if __name__ == "__main__":
     except (httpx2.HTTPError, ValueError, OSError) as exc:
         print(f"Import failed: {exc}")
         sys.exit(1)
-
-    print(
-        "Follow the batches with:\n  uv run python -m cli.check_import_batches "
-        + shlex.join(check_arguments(args.env, args.url, import_record_id))
-    )

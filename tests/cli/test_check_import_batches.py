@@ -5,7 +5,8 @@ from uuid import uuid7
 import pytest
 from pytest_httpx2 import HTTPXMock
 
-from cli.check_import_batches import check_import_batches
+from app.core.config import Environment
+from cli.check_import_batches import argument_parser, check_import_batches
 from tests.cli.conftest import DEST_URL, local_client
 
 RECORD_ID = uuid7()
@@ -84,3 +85,44 @@ def test_a_record_with_no_batches_is_summarised(
         check_import_batches(client, RECORD_ID)
 
     assert "0 batches, 0 not finished" in capsys.readouterr().out
+
+
+def test_a_named_file_is_reported_whatever_its_status(
+    httpx2_mock: HTTPXMock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """So a run that stopped at that file can tell whether it was registered."""
+    batches = _mock_batches(httpx2_mock, ["failed", "completed"])
+
+    with local_client(DEST_URL) as client:
+        check_import_batches(client, RECORD_ID, FILE.format(2))
+
+    output = capsys.readouterr().out
+    assert f"completed: batch {batches[1]['id']}, {FILE.format(2)}\n" in output
+    assert batches[0]["id"] not in output
+
+
+def test_a_named_file_without_a_batch_says_so(
+    httpx2_mock: HTTPXMock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only then is it safe to register the file again."""
+    _mock_batches(httpx2_mock, ["completed"])
+
+    with local_client(DEST_URL) as client:
+        check_import_batches(client, RECORD_ID, FILE.format(9))
+
+    assert f"No batch for {FILE.format(9)}\n" in capsys.readouterr().out
+
+
+def test_a_named_file_is_compared_as_the_api_stores_it() -> None:
+    """A name written differently must not read as a file with no batch."""
+    named = FILE.format(1).replace("store.", "Store.", 1) + "?sig=s1"
+
+    parsed = argument_parser().parse_args(
+        [
+            *("--env", Environment.LOCAL.value),
+            *("--import-record-id", str(RECORD_ID)),
+            *("--file", named),
+        ]
+    )
+
+    assert parsed.file == FILE.format(1)

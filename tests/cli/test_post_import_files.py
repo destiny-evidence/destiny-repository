@@ -52,8 +52,12 @@ def test_every_file_becomes_a_batch_of_one_finalised_record(
     mock_registration(record_id, batch_ids, FILE_URLS[0])
 
     with local_client(DEST_URL) as client:
-        returned_id = post_import_files(
-            client=client, file_urls=FILE_URLS, **RECORD_DETAILS
+        post_import_files(
+            client=client,
+            file_urls=FILE_URLS,
+            env=Environment.LOCAL,
+            url=DEST_URL,
+            **RECORD_DETAILS,
         )
 
     requests = httpx2_mock.get_requests()
@@ -68,7 +72,6 @@ def test_every_file_becomes_a_batch_of_one_finalised_record(
     assert calls.count(("POST", "/v1/imports/records/")) == 1
     assert batch_urls == FILE_URLS
     assert calls[-1] == ("PATCH", f"/v1/imports/records/{record_id}/finalise/")
-    assert returned_id == record_id
 
 
 def _server_error(_request: httpx2.Request) -> httpx2.Response:
@@ -91,7 +94,7 @@ def test_a_registration_stopped_part_way_says_how_to_recover(
     mock_registration: Callable[[UUID, list[UUID], str], None],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Nothing finalises, and the record and the file it stopped at are named."""
+    """Nothing finalises, and the printed check names the record and stopped file."""
     record_id, first_batch_id = uuid7(), uuid7()
     mock_registration(record_id, [first_batch_id], FILE_URLS[0])
     httpx2_mock.add_callback(
@@ -101,13 +104,25 @@ def test_a_registration_stopped_part_way_says_how_to_recover(
     )
 
     with local_client(DEST_URL) as client, pytest.raises(stop):
-        post_import_files(client=client, file_urls=FILE_URLS, **RECORD_DETAILS)
+        post_import_files(
+            client=client,
+            file_urls=FILE_URLS,
+            env=Environment.LOCAL,
+            url=DEST_URL,
+            **RECORD_DETAILS,
+        )
 
     assert all(request.method != "PATCH" for request in httpx2_mock.get_requests())
     output = capsys.readouterr().out
     assert f"{record_id} is not finalised" in output
     recovery = output.partition("Registration stopped")[2]
-    assert FILE_URLS[1].partition("?")[0] in recovery
+    printed = recovery.rpartition("cli.check_import_batches ")[2]
+    parsed = check_argument_parser().parse_args(shlex.split(printed))
+    assert (parsed.url, parsed.import_record_id, parsed.file) == (
+        DEST_URL,
+        record_id,
+        FILE_URLS[1].partition("?")[0],
+    )
     assert "sig=" not in output
 
 

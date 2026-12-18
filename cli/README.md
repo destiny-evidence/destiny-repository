@@ -43,4 +43,4 @@ It then prints the command that follows the batches:
 uv run python -m cli.check_import_batches --import-record-id IMPORT_RECORD_ID --env ENVIRONMENT
 ```
 
-Each run reads every batch's status in one request, summarises them and names any failed batch. Run it as often as you like.
+Each run reads every batch's status in one request, summarises them and names any failed batch. Run it as often as you like. Add `--file URL` to name that file's batch instead, whatever its status, or to learn it has none: if registration stops part way, the command prints this form for the file it stopped at.

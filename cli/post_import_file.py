@@ -58,6 +58,11 @@ def without_query(url: str) -> str:
     return url.partition("?")[0]
 
 
+def stored_file_name(file_url: str) -> str:
+    """Name a file as the API stores its URL, which normalises it, without the query."""
+    return without_query(str(ImportBatchIn(storage_url=file_url).storage_url))
+
+
 def register_import_batch(
     client: httpx2.Client, import_record_id: UUID, file_url: str
 ) -> ImportBatchRead:
