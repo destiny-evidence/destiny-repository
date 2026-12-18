@@ -120,7 +120,7 @@ A restore always creates a new server, so the app then has to move onto it. Add 
 
 1. **Stop writes.** Set `paused_task_queues = ["high", "normal", "low"]` and apply, so the workers stop picking up tasks. Then set `db_maintenance = true` and apply, which makes the database read-only and stops the scheduled job.
 2. **Restore.** Run `az postgres flexible-server restore` with a server name that isn't in use yet, and `--restore-time` set to a UTC time before the problem. Leave `--restore-time` out if you're only moving servers, to restore to the latest time; backups can be up to five minutes behind.
-3. **Import the new server.** Add it to the code as its own resource, with `import` blocks for the server, the database, the Entra admin and the server parameters Terraform manages, then apply.
+3. **Import the new server.** Add it to the code as its own resource, with `import` blocks for the server, the database, the Entra admin and the server parameters Terraform manages, then apply. The SSD v2 move's [database_ssdv2.tf](https://github.com/destiny-evidence/destiny-repository/blob/4c282e25/infra/app/database_ssdv2.tf) and [imports.tf](https://github.com/destiny-evidence/destiny-repository/blob/4c282e25/infra/app/imports.tf) show how.
 4. **Switch the app.** Point the app's connection settings, alerts and diagnostic settings at the new server and apply. Keep the old server read-only.
 5. **Check and reopen.** Check the data, and that the new server has its first backup. Then set `db_maintenance = false` and apply, and after that `paused_task_queues = []`.
 6. **Remove the old server** in a later change, once you no longer need to roll back.
