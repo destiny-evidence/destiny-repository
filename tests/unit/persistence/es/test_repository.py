@@ -298,6 +298,15 @@ async def test_query_string_search_pagination(
     }
     assert all_returned_ids == doc_ids
 
+    # A page straddling the result window keeps its offset and stops at the window
+    results_windowed = await simple_repository.search_with_query_string(
+        "title:pagination",
+        page=3,
+        page_size=20,
+        result_window=50,
+    )
+    assert results_windowed.hits == results_page_3.hits[:10]
+
     # Test page 4 (empty)
     results_page_4 = await simple_repository.search_with_query_string(
         "title:pagination",

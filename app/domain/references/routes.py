@@ -651,17 +651,31 @@ async def search_references(
         int,
         Query(
             ge=1,
-            le=SearchService.MAX_RESULT_WINDOW // SearchService.PAGE_SIZE,
-            description="The page number to retrieve, indexed from 1. "
-            f"Each page contains {SearchService.PAGE_SIZE} results.",
+            description="The page number to retrieve, indexed from 1. The page must "
+            "start within the first `page.max_result_window` results.",
         ),
     ] = 1,
+    page_size: Annotated[
+        int,
+        Query(
+            ge=1,
+            le=settings.max_search_page_size,
+            description="The number of results per page. Don't change it while "
+            "paging through a search.",
+        ),
+    ] = 20,
 ) -> destiny_sdk.references.ReferenceSearchResult:
     """Search for references given a query string."""
+    if (page - 1) * page_size >= SearchService.MAX_RESULT_WINDOW:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Page {page} of size {page_size} starts beyond the first "
+            f"{SearchService.MAX_RESULT_WINDOW:,} results.",
+        )
     search_result = await reference_service.search_references(
         query,
         page=page,
-        page_size=SearchService.PAGE_SIZE,
+        page_size=page_size,
         sort=sort,
     )
     references = (

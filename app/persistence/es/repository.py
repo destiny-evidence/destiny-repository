@@ -236,6 +236,7 @@ class GenericAsyncESRepository(
         sort: list[str | dict[str, Any]] | None = None,
         filter_clauses: Sequence[Query] | None = None,
         *,
+        result_window: int | None = None,
         parse_document: bool = False,
         track_total_hits: bool = False,
     ) -> ESSearchResult:
@@ -257,6 +258,9 @@ class GenericAsyncESRepository(
         :param filter_clauses: Structured DSL clauses ANDed with the query string under
             ``bool.filter`` (non-scoring). ``None`` or empty issues the bare query.
         :type filter_clauses: Sequence[Query] | None
+        :param result_window: How many results paging can reach. A page straddling it
+            is cut short. ``None`` leaves the limit to Elasticsearch.
+        :type result_window: int | None
         :param parse_document: Whether to retrieve the documents and include them in the
             hits as domain models.
         :type parse_document: bool
@@ -266,10 +270,16 @@ class GenericAsyncESRepository(
         :return: A list of matching records.
         :rtype: ESSearchResult
         """
+        offset = (page - 1) * page_size
+        size = (
+            page_size
+            if result_window is None
+            else min(page_size, result_window - offset)
+        )
         search = (
             AsyncSearch(using=self._client, index=self._persistence_cls.Index.name)
-            .extra(size=page_size)
-            .extra(from_=(page - 1) * page_size)
+            .extra(size=size)
+            .extra(from_=offset)
             .query(self._compose_query(query, fields, filter_clauses))
         )
         if track_total_hits:
