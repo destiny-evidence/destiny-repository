@@ -46,4 +46,5 @@ def test_the_summary_is_printed_without_the_signed_url(
 
     output = capsys.readouterr().out
     assert str(batch_id) in output
+    assert "failure_details" in output
     assert "sig=" not in output

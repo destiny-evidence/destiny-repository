@@ -1,5 +1,7 @@
 """Tests for following an import record's batches."""
 
+import runpy
+import sys
 from uuid import uuid7
 
 import pytest
@@ -78,7 +80,7 @@ def test_the_list_waits_longer_than_the_client_default(httpx2_mock: HTTPXMock) -
 def test_a_record_with_no_batches_is_summarised(
     httpx2_mock: HTTPXMock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Left by a run given no files."""
+    """Left by a run that stopped at its first file."""
     _mock_batches(httpx2_mock, [])
 
     with local_client(DEST_URL) as client:
@@ -88,23 +90,35 @@ def test_a_record_with_no_batches_is_summarised(
 
 
 def test_a_named_file_is_reported_whatever_its_status(
-    httpx2_mock: HTTPXMock, capsys: pytest.CaptureFixture[str]
+    httpx2_mock: HTTPXMock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """So a run that stopped at that file can tell whether it was registered."""
-    batches = _mock_batches(httpx2_mock, ["failed", "completed"])
+    """Through the command, as a stopped run prints it; a queued batch reads created."""
+    batches = _mock_batches(httpx2_mock, ["failed", "created"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "check_import_batches",
+            *("--url", DEST_URL),
+            *("--import-record-id", str(RECORD_ID)),
+            *("--file", FILE.format(2)),
+        ],
+    )
 
-    with local_client(DEST_URL) as client:
-        check_import_batches(client, RECORD_ID, FILE.format(2))
+    monkeypatch.delitem(sys.modules, "cli.check_import_batches", raising=False)
+    runpy.run_module("cli.check_import_batches", run_name="__main__")
 
     output = capsys.readouterr().out
-    assert f"completed: batch {batches[1]['id']}, {FILE.format(2)}\n" in output
+    assert f"created: batch {batches[1]['id']}, {FILE.format(2)}\n" in output
     assert batches[0]["id"] not in output
 
 
 def test_a_named_file_without_a_batch_says_so(
     httpx2_mock: HTTPXMock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Only then is it safe to register the file again."""
+    """What the check prints for a file the server never saved."""
     _mock_batches(httpx2_mock, ["completed"])
 
     with local_client(DEST_URL) as client:

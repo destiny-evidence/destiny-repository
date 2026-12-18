@@ -35,6 +35,7 @@ def test_a_signed_url_is_never_printed(
     output = capsys.readouterr().out
     assert "SECRET" not in output
     assert "files/part_1.jsonl" in output
+    assert "failure_details" in output
 
 
 def test_an_invalid_signed_url_is_refused_without_its_signature() -> None:

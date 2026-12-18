@@ -132,7 +132,7 @@ def test_a_failed_finalise_still_prints_the_check(
     mock_registration: Callable[[UUID, list[UUID], str], None],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Every batch is in by then, so the file must not be registered again."""
+    """The check prints even if finalising fails, so the batches can be followed."""
     record_id = uuid7()
     httpx2_mock.add_callback(
         _server_error,
@@ -159,12 +159,12 @@ def test_the_follow_up_check_targets_the_same_api_and_record(
 ) -> None:
     """The printed check command keeps any --url override and the record."""
     record_id = uuid7()
-    printed = shlex.join(check_arguments(Environment.LOCAL, url, record_id))
+    printed = shlex.join(check_arguments(Environment.STAGING, url, record_id))
 
     parsed = check_argument_parser().parse_args(shlex.split(printed))
 
     assert (parsed.env, parsed.url, parsed.import_record_id) == (
-        Environment.LOCAL,
+        Environment.STAGING,
         url,
         record_id,
     )
