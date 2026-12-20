@@ -92,7 +92,7 @@ resource "azurerm_cdn_frontdoor_route" "api" {
   supported_protocols             = ["Http", "Https"]
   link_to_default_domain          = false
 
-  # The maintenance page answers paths under /api with JSON instead of HTML.
+  # Prefixes API requests with /api, so the maintenance page can tell them from UI requests and answer with JSON.
   cdn_frontdoor_origin_path = var.maintenance_mode ? "/api" : null
 }
 
