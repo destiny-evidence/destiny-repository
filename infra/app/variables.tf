@@ -183,6 +183,12 @@ variable "db_maintenance" {
   default     = false
 }
 
+variable "maintenance_mode" {
+  description = "Points the API and UI Front Door routes at the shared maintenance page, which answers every request with a 503."
+  type        = bool
+  default     = false
+}
+
 variable "db_ssdv2_active" {
   description = "Points the app, alerts and diagnostics at the SSD v2 database server. Needs db_ssdv2_enabled for the environment."
   type        = bool
