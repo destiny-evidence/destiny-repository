@@ -42,8 +42,8 @@ locals {
       db_backup_days  = 7
 
       db_ssdv2_enabled    = true
-      db_ssdv2_iops       = 12000
-      db_ssdv2_throughput = 500
+      db_ssdv2_iops       = 3000
+      db_ssdv2_throughput = 125
       db_ssdv2_ha_enabled = false
       db_ha_enabled       = false
       db_sku_name         = "GP_Standard_D2ds_v4"
