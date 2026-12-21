@@ -131,7 +131,7 @@ A restored server:
 
 - starts writable, whatever the source server's read-only setting was, so nothing should connect to it until Terraform has made it read-only;
 - has a new hostname, and may be in a different availability zone or on a newer Postgres minor version;
-- starts its backup history again, from a first backup Azure takes by itself shortly after the restore;
+- has no backups of its own at first. Azure takes the first one by itself, which took about 2 hours in staging. Until then, if the new server failed, anything written to it would be lost;
 - may refuse changes to high availability, IOPS or throughput until Azure has finished copying its disk, if it's on Premium SSD v2.
 
 #### Storage Account
