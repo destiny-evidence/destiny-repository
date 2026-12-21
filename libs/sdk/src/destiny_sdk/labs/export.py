@@ -310,7 +310,7 @@ class ChunkCollector:
 
         with self._info_lock, self.info_file.open("a") as f_info:
             f_info.write(
-                f"{chunk.id}\t{chunk.chunk_index}\t{n_written}\t{chunk.result_url}\n"
+                f"{chunk.id}\t{chunk.chunk_index}\t{n_written}\t{dt.datetime.now(tz=dt.UTC).isoformat()}\t{chunk.result_url}\n"
             )
 
         self._processed_chunks.add(chunk.chunk_index)
