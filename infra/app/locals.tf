@@ -2,6 +2,8 @@ locals {
   name                   = "${var.app_name}-${var.environment}"
   is_production          = var.environment == "production"
   es_index_migrator_name = "es-index-migrator-${var.environment}"
+  task_app_name          = "${var.app_name}-task"
+  scheduled_job_app_name = "${var.app_name}-scheduled-job"
   # var.app_name-* can be removed the list below after we migrate to versioned indicies
   managed_indices = [
     "${var.app_name}-*",
@@ -57,8 +59,6 @@ locals {
       db_memory_warning_pct   = 80
       db_memory_critical_pct  = 90
 
-      honeycomb_alert_slack_channel = "#testiny"
-
       db_log_retention_days         = 30
       db_logfiles_retention_days    = 7
       db_log_disconnections         = "on"
@@ -90,8 +90,6 @@ locals {
       db_cpu_critical_pct     = 85
       db_memory_warning_pct   = 70
       db_memory_critical_pct  = 85
-
-      honeycomb_alert_slack_channel = "#destiny-alerts"
 
       db_log_retention_days         = 30
       db_logfiles_retention_days    = 7

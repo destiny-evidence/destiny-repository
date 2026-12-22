@@ -23,8 +23,8 @@ data "honeycombio_query_specification" "error_logs" {
     # The app appends the environment to APP_NAME; the database migrator's name is fixed in code.
     value = join(",", [
       local.name,
-      "${var.app_name}-task-${var.environment}",
-      "${var.app_name}-scheduled-job-${var.environment}",
+      "${local.task_app_name}-${var.environment}",
+      "${local.scheduled_job_app_name}-${var.environment}",
       local.database_migrator_name,
       "${local.es_index_migrator_name}-${var.environment}",
     ])
@@ -33,7 +33,7 @@ data "honeycombio_query_specification" "error_logs" {
   filter {
     column = "severity"
     op     = "in"
-    value  = "error,critical"
+    value  = "error,fatal"
   }
 
   time_range = 3600
@@ -43,7 +43,7 @@ resource "honeycombio_trigger" "error_burst" {
   count = local.env.alerts_enabled ? 1 : 0
 
   name        = "${local.name} error burst"
-  description = "Fallback for Sentry: more than 100 error logs from destiny-repository in an hour."
+  description = "Fallback for Sentry: an unusually high number of error logs from destiny-repository in an hour."
 
   query_json = data.honeycombio_query_specification.error_logs.json
   frequency  = 900
@@ -55,6 +55,6 @@ resource "honeycombio_trigger" "error_burst" {
 
   recipient {
     type   = "slack"
-    target = local.env.honeycomb_alert_slack_channel
+    target = var.sentry_alert_slack_channel.name
   }
 }
