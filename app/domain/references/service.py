@@ -1805,8 +1805,9 @@ class ReferenceService(GenericService[ReferenceAntiCorruptionService]):
     async def search_references(
         self,
         query: SearchQuery,
+        *,
+        page_size: int,
         page: int = 1,
-        page_size: int = 20,
         sort: list[str] | None = None,
     ) -> ESSearchResult:
         """Search for references matching the given query specification."""

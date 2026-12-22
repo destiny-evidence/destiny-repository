@@ -240,6 +240,42 @@ class TestOAuthClient:
 
         assert isinstance(result, ReferenceSearchResult)
 
+    def test_search_with_country_filters_sorts_and_page_size(
+        self,
+        httpx2_mock: HTTPXMock,
+        oauth_client: OAuthClient,
+        base_url: str,
+        mock_reference_response: dict,
+    ) -> None:
+        """Country filters OR within an entry, and sorts and page size pass through."""
+        httpx2_mock.add_response(
+            url=(
+                f"{base_url}/v1/references/search/?q=test&page=3&page_size=50"
+                "&country=KE&country=US,GB"
+                "&country_wb_region=SSF"
+                "&country_wb_income_group=LIC,LMC"
+                "&sort=-publication_year&sort=relevance"
+            ),
+            method="GET",
+            json={
+                "references": [mock_reference_response],
+                "total": {"count": 101, "is_lower_bound": False},
+                "page": {"count": 1, "number": 3, "max_result_window": 10_000},
+            },
+        )
+
+        result = oauth_client.search(
+            query="test",
+            page=3,
+            page_size=50,
+            countries=["KE", ("US", "GB")],
+            country_wb_regions=["SSF"],
+            country_wb_income_groups=[("LIC", "LMC")],
+            sort=["-publication_year", "relevance"],
+        )
+
+        assert isinstance(result, ReferenceSearchResult)
+
     def test_lookup(
         self,
         httpx2_mock: HTTPXMock,

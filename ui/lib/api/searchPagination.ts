@@ -1,6 +1,6 @@
 // Pagination arithmetic for reference search results.
 
-// The search route serves a fixed page size and accepts no override.
+// The search route's default page size; the UI does not request another.
 export const RESULTS_PER_PAGE = 20;
 
 // What the window was before the API published it; servers predating the

@@ -163,7 +163,7 @@ All three behave the same way:
 Page
 _____________
 
-The page number of results to return. Each page is 20 results.
+The page number of results to return, indexed from 1.
 
 If omitted, defaults to the first page.
 
@@ -171,6 +171,18 @@ If omitted, defaults to the first page.
 
     # Get the 41st to 60th results:
     ?q=...&page=3
+
+Page size
+_____________
+
+The number of results per page, up to 100. If omitted, defaults to 20.
+
+Don't change the page size while paging through a search.
+
+.. code-block::
+
+    # Get the 101st to 150th results:
+    ?q=...&page=3&page_size=50
 
 Sort
 _____________

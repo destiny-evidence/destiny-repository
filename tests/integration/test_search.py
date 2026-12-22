@@ -25,6 +25,7 @@ from app.domain.references.repository import (
     ReferenceESRepository,
     ReferenceSQLRepository,
 )
+from app.domain.references.services.search_service import SearchService
 from tests.factories import (
     AbstractContentEnhancementFactory,
     AnnotationEnhancementFactory,
@@ -331,6 +332,28 @@ async def test_pagination(
     assert data["page"]["number"] == 2
     assert data["page"]["count"] == 5
     assert data["page"]["max_result_window"] == 10_000
+
+
+async def test_pagination_with_page_size(
+    client: AsyncClient,
+    search_references: list,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Paging at a custom size visits every match in the window once."""
+    # 25 references match; the last page straddles the window.
+    monkeypatch.setattr(SearchService, "MAX_RESULT_WINDOW", 24)
+    seen = []
+    for page, expected_count in ((1, 10), (2, 10), (3, 4)):
+        response = await client.get(
+            "/v1/references/search/",
+            params={"q": "title:Pagination", "page": page, "page_size": 10},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()
+        assert data["page"]["count"] == expected_count
+        seen += [reference["id"] for reference in data["references"]]
+
+    assert len(seen) == len(set(seen)) == 24
 
 
 async def test_exact_search_totals_above_result_window(
@@ -869,7 +892,7 @@ async def test_relevance_sort_orders_by_score_and_can_invert(
     query = SearchQuery(query_string="title:alpha")
 
     async def search_ids(sort: list[str] | None) -> list[UUID]:
-        result = await repository.search(query, sort=sort)
+        result = await repository.search(query, page_size=20, sort=sort)
         return [hit.id for hit in result.hits]
 
     best_first = [references[label].id for label in ("high", "mid", "low")]
