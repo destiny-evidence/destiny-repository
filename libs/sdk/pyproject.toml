@@ -11,6 +11,7 @@ dev = [
     "pytest-env>=1.1.5,<2",
     "pytest>=9.0.0,<10",
     "ruff>=0.11.5,<0.12",
+    "ty>=1.5.0",
     "uvloop>=0.22.0",
 ]
 
@@ -29,7 +30,8 @@ dependencies = [
     "fastapi>=0.119.1",
     "httpx2>=2.16.0,<3",
     "msal>=1.34.0",
-    "pydantic>=2.12.5,<3",
+    "pydantic~=2.14",
+    "tenacity~=9.2",
 ]
 description = "A software development kit (sdk) to support interaction with the DESTINY repository"
 license = "Apache-2.0"
@@ -47,3 +49,7 @@ env = ["ENV=test"]
 norecursedirs = ["tests/e2e"]
 pythonpath = "."
 testpaths = ["tests"]
+
+[tool.ty.src]
+exclude = []
+include = ["src"]
