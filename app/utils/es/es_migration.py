@@ -5,6 +5,7 @@ import asyncio
 from typing import Any
 
 from elasticsearch import NotFoundError
+from elasticsearch.dsl import AsyncDocument
 from opentelemetry import trace
 
 from app.core.telemetry.attributes import Attributes, trace_attribute
@@ -13,6 +14,7 @@ from app.core.telemetry.setup import configure_telemetry
 from app.domain.references.models.es import (
     ReferenceDocument,
     RobotAutomationPercolationDocument,
+    RobotAutomationRulePercolationDocument,
 )
 from app.persistence.es.client import es_manager
 from app.persistence.es.index_manager import IndexManager
@@ -29,9 +31,10 @@ logger_configurer.configure_console_logger(
 
 configure_telemetry(settings, settings.app_name)
 
-index_documents = {
+index_documents: dict[str, type[AsyncDocument]] = {
     ReferenceDocument.Index.name: ReferenceDocument,
     RobotAutomationPercolationDocument.Index.name: RobotAutomationPercolationDocument,
+    RobotAutomationRulePercolationDocument.Index.name: RobotAutomationRulePercolationDocument,  # noqa: E501
 }
 
 
