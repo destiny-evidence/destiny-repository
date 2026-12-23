@@ -18,6 +18,7 @@ from app.api.exception_handlers import (
 from app.core.config import Environment
 from app.core.exceptions import InvalidPayloadError, NotFoundError
 from app.domain.references import tasks as reference_tasks
+from app.domain.references.models.es import RobotAutomationRulePercolationDocument
 from app.domain.references.models.models import DuplicateDetermination, Visibility
 from app.domain.references.models.sql import (
     Enhancement as SQLEnhancement,
@@ -434,6 +435,28 @@ async def test_repair_robot_automation_percolation_index_with_rebuild(
     await sub_test_robot_automation_update_without_rebuild(
         client, es_client, session, index_manager, automation_id, robot_id, automation
     )
+
+
+async def test_rebuild_without_repair_task_keeps_index(
+    client: AsyncClient,
+    es_client: AsyncElasticsearch,
+    session: AsyncSession,  # noqa: ARG001
+) -> None:
+    """An index that cannot be repopulated must not be destroyed by a rebuild."""
+    index_name = RobotAutomationRulePercolationDocument.Index.name
+    await es_client.index(
+        index=index_name,
+        id="rule",
+        document={"query": {"term": {"added.annotations": "inclusion:destiny"}}},
+        refresh=True,
+    )
+
+    response = await client.post(
+        f"/system/indices/{index_name}/repair/", params={"rebuild": True}
+    )
+
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert await es_client.exists(index=index_name, id="rule")
 
 
 async def test_repair_nonexistent_index(

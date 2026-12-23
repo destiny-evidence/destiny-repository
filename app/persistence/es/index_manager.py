@@ -120,6 +120,8 @@ class IndexManager:
         trace_attribute(
             attribute=Attributes.DB_COLLECTION_ALIAS_NAME, value=self.alias_name
         )
+        # Without a repair task the recreated index would be left empty
+        self._get_repair_task()
         current_index_name = await self.get_current_index_name()
 
         if not current_index_name:
@@ -184,14 +186,19 @@ class IndexManager:
             )
             return
 
+        await queue_task_with_trace(
+            self._get_repair_task(), long_running=True, otel_enabled=self.otel_enabled
+        )
+
+    def _get_repair_task(
+        self,
+    ) -> AsyncTaskiqDecoratedTask[..., Coroutine[Any, Any, None]]:
+        """Get the task that repopulates the index, raising if there isn't one."""
         if not self.repair_task:
             msg = f"No index repair task found for {self.alias_name}"
             set_span_status(status=trace.StatusCode.ERROR, detail=msg)
             raise NotFoundError(msg)
-
-        await queue_task_with_trace(
-            self.repair_task, long_running=True, otel_enabled=self.otel_enabled
-        )
+        return self.repair_task
 
     def _generate_index_name(self, version: int) -> str:
         """Generate a versioned index name."""
