@@ -1012,6 +1012,25 @@ class ReferenceSearchFields(ProjectedBaseModel):
         return [cls._normalise_string(v) for v in value if v]
 
 
+class RobotAutomationRuleFields(ReferenceSearchFields):
+    """Search fields of a reference, extended with those only automation rules use."""
+
+    enhancement_types: list[EnhancementType] = Field(
+        default_factory=list,
+        description="The enhancement types present on the reference, except raw.",
+    )
+
+    identifier_types: list[ExternalIdentifierType] = Field(
+        default_factory=list,
+        description="The identifier types present on the reference.",
+    )
+
+    linked_data_vocabularies: list[str] = Field(
+        default_factory=list,
+        description="The vocabulary URIs of the reference's linked data enhancements.",
+    )
+
+
 class RetrievalPolicyName(StrEnum):
     """
     Named, versioned candidate-retrieval policies for the Candidate Selection API.
