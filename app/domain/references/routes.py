@@ -72,6 +72,7 @@ from app.domain.references.models.models import (
     PendingEnhancementStatus,
     PublicationYearRange,
     ReferenceIds,
+    RobotEnhancementBatch,
     SearchQuery,
 )
 from app.domain.references.repository import ReferenceESRepository
@@ -216,7 +217,7 @@ def authenticated_robot_id(
     return getattr(request.state, "hmac_client_id", None)
 
 
-def _check_robot_owns_batches(
+def _check_signature_matches_robot(
     caller_robot_id: destiny_sdk.UUID | None, robot_id: destiny_sdk.UUID
 ) -> None:
     if caller_robot_id and caller_robot_id != robot_id:
@@ -226,7 +227,7 @@ def _check_robot_owns_batches(
         )
 
 
-async def permitted_robot_enhancement_batch_id(
+async def permitted_robot_enhancement_batch(
     robot_enhancement_batch_id: Annotated[
         destiny_sdk.UUID,
         Path(description="The ID of the robot enhancement batch."),
@@ -235,14 +236,13 @@ async def permitted_robot_enhancement_batch_id(
         destiny_sdk.UUID | None, Depends(authenticated_robot_id)
     ],
     reference_service: Annotated[ReferenceService, Depends(reference_service)],
-) -> destiny_sdk.UUID:
-    """Return the requested batch's ID, refusing a robot that does not own it."""
-    if caller_robot_id:
-        batch = await reference_service.get_robot_enhancement_batch(
-            robot_enhancement_batch_id
-        )
-        _check_robot_owns_batches(caller_robot_id, batch.robot_id)
-    return robot_enhancement_batch_id
+) -> RobotEnhancementBatch:
+    """Return the requested batch, refusing a robot that does not own it."""
+    robot_enhancement_batch = await reference_service.get_robot_enhancement_batch(
+        robot_enhancement_batch_id
+    )
+    _check_signature_matches_robot(caller_robot_id, robot_enhancement_batch.robot_id)
+    return robot_enhancement_batch
 
 
 reference_reader_auth = CachingStrategyAuth(
@@ -1344,7 +1344,7 @@ async def request_robot_enhancement_batch(
 
     This endpoint is used by robots to poll for new enhancement requests.
     """
-    _check_robot_owns_batches(caller_robot_id, robot_id)
+    _check_signature_matches_robot(caller_robot_id, robot_id)
     if limit > settings.max_pending_enhancements_batch_size:
         limit = settings.max_pending_enhancements_batch_size
         logger.warning(
@@ -1401,8 +1401,8 @@ async def request_robot_enhancement_batch(
     },
 )
 async def renew_robot_enhancement_batch_lease(
-    robot_enhancement_batch_id: Annotated[
-        destiny_sdk.UUID, Depends(permitted_robot_enhancement_batch_id)
+    robot_enhancement_batch: Annotated[
+        RobotEnhancementBatch, Depends(permitted_robot_enhancement_batch)
     ],
     reference_service: Annotated[ReferenceService, Depends(reference_service)],
     lease: Annotated[
@@ -1419,7 +1419,7 @@ async def renew_robot_enhancement_batch_lease(
     This endpoint is used by robots to extend the lease on enhancement batches.
     """
     updated, expiry = await reference_service.renew_robot_enhancement_batch_lease(
-        robot_enhancement_batch_id=robot_enhancement_batch_id,
+        robot_enhancement_batch_id=robot_enhancement_batch.id,
         lease_duration=lease,
     )
     if not updated:
@@ -1439,10 +1439,9 @@ async def renew_robot_enhancement_batch_lease(
     summary="Get an existing batch of references to enhance",
 )
 async def get_robot_enhancement_batch(
-    robot_enhancement_batch_id: Annotated[
-        destiny_sdk.UUID, Depends(permitted_robot_enhancement_batch_id)
+    robot_enhancement_batch: Annotated[
+        RobotEnhancementBatch, Depends(permitted_robot_enhancement_batch)
     ],
-    reference_service: Annotated[ReferenceService, Depends(reference_service)],
     anti_corruption_service: Annotated[
         ReferenceAntiCorruptionService, Depends(reference_anti_corruption_service)
     ],
@@ -1452,9 +1451,6 @@ async def get_robot_enhancement_batch(
 
     This endpoint is used by robots to refresh signed urls on enhancement batches.
     """
-    robot_enhancement_batch = await reference_service.get_robot_enhancement_batch(
-        robot_enhancement_batch_id
-    )
     return await anti_corruption_service.robot_enhancement_batch_to_sdk_robot(
         robot_enhancement_batch
     )
@@ -1605,8 +1601,8 @@ enhancement_request_router.include_router(enhancement_request_search_router)
     status_code=status.HTTP_202_ACCEPTED,
 )
 async def fulfill_robot_enhancement_batch(
-    robot_enhancement_batch_id: Annotated[
-        destiny_sdk.UUID, Depends(permitted_robot_enhancement_batch_id)
+    robot_enhancement_batch: Annotated[
+        RobotEnhancementBatch, Depends(permitted_robot_enhancement_batch)
     ],
     robot_result: destiny_sdk.robots.RobotEnhancementBatchResult,
     reference_service: Annotated[ReferenceService, Depends(reference_service)],
@@ -1616,7 +1612,7 @@ async def fulfill_robot_enhancement_batch(
     response: Response,
 ) -> destiny_sdk.robots.RobotEnhancementBatchRead:
     """Receive the robot result and kick off importing the enhancements."""
-    if robot_result.request_id != robot_enhancement_batch_id:
+    if robot_result.request_id != robot_enhancement_batch.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Request ID mismatch"
         )
@@ -1624,7 +1620,7 @@ async def fulfill_robot_enhancement_batch(
     if robot_result.error:
         robot_enhancement_batch = (
             await reference_service.mark_robot_enhancement_batch_failed(
-                robot_enhancement_batch_id=robot_enhancement_batch_id,
+                robot_enhancement_batch_id=robot_enhancement_batch.id,
                 error=robot_result.error.message,
             )
         )
@@ -1634,10 +1630,6 @@ async def fulfill_robot_enhancement_batch(
             robot_enhancement_batch
         )
 
-    robot_enhancement_batch = await reference_service.get_robot_enhancement_batch(
-        robot_enhancement_batch_id
-    )
-
     try:
         await reference_service.update_pending_enhancements_status_for_robot_enhancement_batch(  # noqa: E501
             robot_enhancement_batch_id=robot_enhancement_batch.id,
@@ -1646,7 +1638,7 @@ async def fulfill_robot_enhancement_batch(
     except StateTransitionError as e:
         logger.warning(
             "Failed to start importing robot enhancement batch results.",
-            robot_enhancement_batch_id=str(robot_enhancement_batch_id),
+            robot_enhancement_batch_id=str(robot_enhancement_batch.id),
             error=str(e),
         )
         raise HTTPException(
@@ -1657,7 +1649,7 @@ async def fulfill_robot_enhancement_batch(
     await queue_task_with_trace(
         validate_and_import_robot_enhancement_batch_result,
         long_running=True,
-        robot_enhancement_batch_id=robot_enhancement_batch_id,
+        robot_enhancement_batch_id=robot_enhancement_batch.id,
         otel_enabled=settings.otel_enabled,
     )
 
