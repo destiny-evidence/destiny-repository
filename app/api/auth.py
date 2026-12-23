@@ -934,6 +934,7 @@ class HMACMultiClientAuth(AuthMethod):
                 status_code=status.HTTP_401_UNAUTHORIZED, detail="Signature is invalid."
             )
 
+        request.state.hmac_client_id = auth_headers.client_id
         return auth_info.entitlements
 
 

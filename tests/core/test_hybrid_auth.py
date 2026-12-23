@@ -23,7 +23,10 @@ from app.domain.references.models.sql import (
     EnhancementRequest as SQLEnhancementRequest,
 )
 from app.domain.references.models.sql import Reference as SQLReference
-from app.domain.references.routes import enhancement_request_router
+from app.domain.references.routes import (
+    enhancement_request_router,
+    robot_enhancement_batch_router,
+)
 from app.domain.robots.models.sql import Robot as SQLRobot
 
 
@@ -38,6 +41,7 @@ def hmac_app() -> FastAPI:
     """
     app = FastAPI(title="Test HMAC Auth")
     app.include_router(enhancement_request_router, prefix="/v1")
+    app.include_router(robot_enhancement_batch_router, prefix="/v1")
     return app
 
 
@@ -67,6 +71,20 @@ async def registered_robot(session: AsyncSession) -> SQLRobot:
         client_secret="secret-secret",
         description="it's a robot",
         name="robot",
+        owner="owner",
+    )
+    session.add(robot)
+    await session.commit()
+    return robot
+
+
+@pytest.fixture
+async def other_robot(session: AsyncSession) -> SQLRobot:
+    """Create a second registered robot for testing."""
+    robot = SQLRobot(
+        client_secret="other-secret",
+        description="it's another robot",
+        name="other robot",
         owner="owner",
     )
     session.add(robot)
@@ -215,3 +233,72 @@ async def test_jwt_authentication_failed_jwks_key_lookup(
 
     # This should fail because no JWKS keys are stubbed
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+async def test_robot_can_claim_its_own_batch(
+    client: AsyncClient,
+    es_client: AsyncElasticsearch,  # noqa: ARG001
+    auth_settings_production: None,  # noqa: ARG001
+    registered_robot: SQLRobot,
+) -> None:
+    """Test a robot can poll for its own pending enhancements."""
+    auth = destiny_sdk.client.HMACSigningAuth(
+        client_id=registered_robot.id, secret_key=registered_robot.client_secret
+    )
+
+    response = await client.post(
+        "/v1/robot-enhancement-batches/",
+        params={"robot_id": str(registered_robot.id)},
+        auth=auth,
+    )
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+
+
+async def test_robot_cannot_claim_another_robots_batch(
+    client: AsyncClient,
+    es_client: AsyncElasticsearch,  # noqa: ARG001
+    auth_settings_production: None,  # noqa: ARG001
+    registered_robot: SQLRobot,
+    other_robot: SQLRobot,
+) -> None:
+    """Test a robot is refused another robot's pending enhancements."""
+    auth = destiny_sdk.client.HMACSigningAuth(
+        client_id=registered_robot.id, secret_key=registered_robot.client_secret
+    )
+
+    response = await client.post(
+        "/v1/robot-enhancement-batches/",
+        params={"robot_id": str(other_robot.id)},
+        auth=auth,
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+async def test_robot_check_does_not_apply_to_jwt_callers(  # noqa: PLR0913
+    client: AsyncClient,
+    es_client: AsyncElasticsearch,  # noqa: ARG001
+    stubbed_jwks_response: None,  # noqa: ARG001
+    generate_fake_token: Callable[
+        [dict | None, AuthScope | None, AuthRole | None], str
+    ],
+    configured_jwt_auth: None,  # noqa: ARG001
+    registered_robot: SQLRobot,
+    other_robot: SQLRobot,
+) -> None:
+    """Test the robot check ignores an HMAC client ID header sent with a JWT."""
+    token = generate_fake_token(
+        {"sub": "test_user"}, None, AuthRole.ENHANCEMENT_REQUEST_WRITER
+    )
+
+    response = await client.post(
+        "/v1/robot-enhancement-batches/",
+        params={"robot_id": str(other_robot.id)},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "X-Client-Id": str(registered_robot.id),
+        },
+    )
+
+    assert response.status_code == status.HTTP_204_NO_CONTENT

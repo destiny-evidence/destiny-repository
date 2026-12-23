@@ -207,6 +207,14 @@ async def enhancement_request_hybrid_auth(
     )(request=request, credentials=credentials)
 
 
+def authenticated_robot_id(
+    request: Request,
+    _: Annotated[frozenset[Entitlement], Depends(enhancement_request_hybrid_auth)],
+) -> destiny_sdk.UUID | None:
+    """Return the calling robot's ID, or None if the caller is not a robot."""
+    return getattr(request.state, "hmac_client_id", None)
+
+
 reference_reader_auth = CachingStrategyAuth(
     selector=choose_auth_strategy_reference_reader,
 )
@@ -1263,7 +1271,6 @@ async def get_robot_automations(
     ]
 
 
-# TODO(danielribeiro): Consider authenticating robot_id matches auth client id  # noqa: E501, TD003
 @robot_enhancement_batch_router.post(
     "/",
     response_model=destiny_sdk.robots.RobotEnhancementBatch,
@@ -1274,6 +1281,9 @@ async def request_robot_enhancement_batch(
     robot_id: Annotated[
         destiny_sdk.UUID,
         Query(description="The ID of the robot."),
+    ],
+    caller_robot_id: Annotated[
+        destiny_sdk.UUID | None, Depends(authenticated_robot_id)
     ],
     reference_service: Annotated[ReferenceService, Depends(reference_service)],
     blob_repository: Annotated[BlobRepository, Depends(blob_repository)],
@@ -1304,6 +1314,11 @@ async def request_robot_enhancement_batch(
 
     This endpoint is used by robots to poll for new enhancement requests.
     """
+    if caller_robot_id and caller_robot_id != robot_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Robots may only access their own enhancement batches.",
+        )
     if limit > settings.max_pending_enhancements_batch_size:
         limit = settings.max_pending_enhancements_batch_size
         logger.warning(
