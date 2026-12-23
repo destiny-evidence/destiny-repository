@@ -5,6 +5,7 @@ from typing import Any, Self
 from uuid import UUID
 
 from elasticsearch.dsl import (
+    AsyncDocument,
     Boolean,
     Date,
     InnerDoc,
@@ -33,6 +34,9 @@ from app.domain.references.models.models import (
     ReferenceWithChangeset,
     RobotAutomation,
     Visibility,
+)
+from app.domain.references.models.models import (
+    RobotAutomationRuleFields as DomainRobotAutomationRuleFields,
 )
 from app.persistence.es.persistence import GenericESPersistence, GenericNestedDocument
 
@@ -511,3 +515,68 @@ class RobotAutomationPercolationDocument(GenericESPersistence[RobotAutomation]):
             reference=ReferenceDomainMixin.from_domain(percolatable),
             changeset=ReferenceDomainMixin.from_domain(percolatable.changeset),
         )
+
+
+class RobotAutomationRuleFields(ReferenceSearchFieldsMixin):
+    """Flattened reference fields that robot automation rules match on."""
+
+    enhancement_types: list[EnhancementType] | None = mapped_field(
+        Keyword(required=False),
+        default=None,
+    )
+    """Every enhancement type on the reference, except raw."""
+
+    identifier_types: list[ExternalIdentifierType] | None = mapped_field(
+        Keyword(required=False),
+        default=None,
+    )
+    """Every identifier type on the reference."""
+
+    linked_data_vocabularies: list[str] | None = mapped_field(
+        Keyword(required=False),
+        default=None,
+    )
+    """Vocabulary URIs from LinkedDataEnhancements."""
+
+    @classmethod
+    def from_projections(  # type: ignore[override]
+        cls,
+        search_fields: DomainRobotAutomationRuleFields,
+        linked_data_projection: LinkedDataProjection | None = None,
+    ) -> Self:
+        """Create a RobotAutomationRuleFields from pre-computed projections."""
+        document = super().from_projections(search_fields, linked_data_projection)
+        document.enhancement_types = search_fields.enhancement_types
+        document.identifier_types = search_fields.identifier_types
+        document.linked_data_vocabularies = search_fields.linked_data_vocabularies
+        return document
+
+
+class RobotAutomationRulePercolationDocument(AsyncDocument):
+    """
+    Index definition for percolating reference changes against automation rules.
+
+    A document holds either a compiled rule, or the reference and changeset fields
+    that are percolated against the rules.
+    """
+
+    class Index:
+        """Index metadata for the persistence model."""
+
+        name = "robot-automation-rule-percolation"
+
+    query: dict[str, Any] | None = mapped_field(
+        Percolator(required=False),
+    )
+    robot_id: UUID | None = mapped_field(
+        Keyword(required=False),
+    )
+    reference: RobotAutomationRuleFields | None = mapped_field(
+        Object(RobotAutomationRuleFields, required=False),
+    )
+    added: RobotAutomationRuleFields | None = mapped_field(
+        Object(RobotAutomationRuleFields, required=False),
+    )
+    removed: RobotAutomationRuleFields | None = mapped_field(
+        Object(RobotAutomationRuleFields, required=False),
+    )

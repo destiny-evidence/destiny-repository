@@ -15,8 +15,13 @@ from elasticsearch import AsyncElasticsearch
 
 from app.core.config import DedupCandidateScoringConfig
 from app.core.exceptions import CandidateSearchTruncatedError, ESNotFoundError
+from app.domain.references.models.es import (
+    RobotAutomationRuleFields,
+    RobotAutomationRulePercolationDocument,
+)
 from app.domain.references.models.models import (
     Enhancement,
+    LinkedDataProjection,
     Reference,
     ReferenceSearchProjection,
     ReferenceWithChangeset,
@@ -25,6 +30,7 @@ from app.domain.references.models.models import (
 )
 from app.domain.references.models.projections import (
     ReferenceSearchFieldsProjection,
+    RobotAutomationRuleFieldsProjection,
 )
 from app.domain.references.models.retrieval_policy import resolve_retrieval_policy
 from app.domain.references.repository import (
@@ -35,7 +41,15 @@ from app.domain.references.services.deduplication_service import (
     build_candidate_canonical_search_query,
 )
 from app.utils.time_and_date import utc_now
-from tests.factories import to_indexable
+from tests.factories import (
+    AbstractContentEnhancementFactory,
+    AnnotationEnhancementFactory,
+    BooleanAnnotationFactory,
+    EnhancementFactory,
+    LinkedDataEnhancementFactory,
+    ReferenceFactory,
+    to_indexable,
+)
 
 
 @pytest.fixture
@@ -1122,3 +1136,79 @@ async def test_v2_title_analysis_matches_the_index_and_is_stable(
         " ".join(terms), filters=V2_FILTERS
     )
     assert again == terms
+
+
+async def test_robot_automation_rule_percolation(
+    es_client: AsyncElasticsearch, reference: Reference
+):
+    """Test projected references and changesets match rules in the rule index."""
+    concept = "https://vocab.example.org/a/C1"
+    vocabulary = "https://vocab.example.org/a/v1"
+    annotation = "inclusion:destiny/destiny"
+    rules = {
+        "added_annotation_with_abstract_and_doi": {
+            "bool": {
+                "filter": [
+                    {"term": {"reference.enhancement_types": "abstract"}},
+                    {"term": {"reference.identifier_types": "doi"}},
+                    {"term": {"added.annotations": annotation}},
+                ]
+            }
+        },
+        "added_concept": {"term": {"added.linked_data_concepts": concept}},
+        "added_vocabulary": {"term": {"added.linked_data_vocabularies": vocabulary}},
+        "removed_abstract_text": {
+            "query_string": {"query": "potato", "fields": ["removed.abstract"]}
+        },
+        "removed_annotation": {"term": {"removed.annotations": annotation}},
+    }
+    index = RobotAutomationRulePercolationDocument.Index.name
+    for rule_id, query in rules.items():
+        await es_client.index(index=index, id=rule_id, document={"query": query})
+    await es_client.indices.refresh(index=index)
+
+    abstract = EnhancementFactory.build(
+        content=AbstractContentEnhancementFactory.build(abstract="About a potato.")
+    )
+    added = [
+        EnhancementFactory.build(
+            content=AnnotationEnhancementFactory.build(
+                annotations=[
+                    BooleanAnnotationFactory.build(
+                        scheme="inclusion:destiny", label="destiny", value=True
+                    )
+                ]
+            )
+        ),
+        EnhancementFactory.build(
+            content=LinkedDataEnhancementFactory.build(vocabulary_uri=vocabulary)
+        ),
+    ]
+    linked_data = LinkedDataProjection(concepts={concept})
+
+    def project(
+        enhancements: list[Enhancement],
+        linked_data_projection: LinkedDataProjection | None = None,
+    ) -> RobotAutomationRuleFields:
+        return RobotAutomationRuleFields.from_projections(
+            RobotAutomationRuleFieldsProjection.get_from_reference(
+                ReferenceFactory.build(
+                    identifiers=reference.identifiers, enhancements=enhancements
+                )
+            ),
+            linked_data_projection,
+        )
+
+    document = RobotAutomationRulePercolationDocument(
+        reference=project([abstract, *added], linked_data),
+        added=project(added, linked_data),
+        removed=project([abstract]),
+    )
+    results = await es_client.search(
+        index=index,
+        query={"percolate": {"field": "query", "document": document.to_dict()}},
+    )
+
+    assert {hit["_id"] for hit in results["hits"]["hits"]} == rules.keys() - {
+        "removed_annotation"
+    }

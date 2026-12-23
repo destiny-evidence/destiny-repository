@@ -22,6 +22,7 @@ from app.core.telemetry.taskiq import queue_task_with_trace
 from app.domain.references.models.es import (
     ReferenceDocument,
     RobotAutomationPercolationDocument,
+    RobotAutomationRulePercolationDocument,
 )
 from app.domain.references.models.models import SearchQuery
 from app.domain.references.routes import parse_search_query
@@ -67,9 +68,21 @@ def robot_automation_percolation_index_manager(
     )
 
 
+def robot_automation_rule_percolation_index_manager(
+    es_client: AsyncElasticsearch,
+) -> IndexManager:
+    """Create an index manager for the robot automation rule percolation index."""
+    return IndexManager(
+        document_class=RobotAutomationRulePercolationDocument,
+        client=es_client,
+        otel_enabled=settings.otel_enabled,
+    )
+
+
 index_managers = {
     ReferenceDocument.Index.name: reference_index_manager,
     RobotAutomationPercolationDocument.Index.name: robot_automation_percolation_index_manager,  # noqa: E501
+    RobotAutomationRulePercolationDocument.Index.name: robot_automation_rule_percolation_index_manager,  # noqa: E501
 }
 
 

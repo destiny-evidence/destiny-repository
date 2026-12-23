@@ -17,12 +17,14 @@ from app.domain.references.models.models import (
     LinkedDataProjection,
     LinkedExternalIdentifier,
     Reference,
+    RobotAutomationRuleFields,
     Visibility,
 )
 from app.domain.references.models.projections import (
     DeduplicatedReferenceProjection,
     ReferenceRisProjection,
     ReferenceSearchFieldsProjection,
+    RobotAutomationRuleFieldsProjection,
 )
 from app.domain.references.models.ris import RisType
 from tests.factories import (
@@ -818,6 +820,90 @@ class TestReferenceSearchFieldsProjection:
             annotation
         )
         assert result == expected
+
+
+class TestRobotAutomationRuleFieldsProjection:
+    """Test the RobotAutomationRuleFieldsProjection class."""
+
+    def test_extends_search_fields(self, complete_reference):
+        complete_reference.enhancements.append(
+            EnhancementFactory.build(
+                reference_id=complete_reference.id,
+                content=LinkedDataEnhancementFactory.build(),
+            )
+        )
+        search_fields = ReferenceSearchFieldsProjection.get_from_reference(
+            complete_reference
+        )
+
+        result = RobotAutomationRuleFieldsProjection.get_from_reference(
+            complete_reference
+        )
+
+        assert search_fields.title
+        assert search_fields.linked_data_contents
+        assert dict(search_fields).items() <= dict(result).items()
+
+    def test_collects_distinct_types_and_vocabularies(self):
+        vocabularies = [
+            "https://vocab.example.org/a/v1",
+            "https://vocab.example.org/a/v1",
+            "https://vocab.example.org/b/v1",
+        ]
+        reference = ReferenceFactory.build(
+            identifiers=[
+                LinkedExternalIdentifierFactory.build(identifier=identifier)
+                for identifier in (
+                    DOIIdentifierFactory.build(),
+                    OtherIdentifierFactory.build(),
+                    OtherIdentifierFactory.build(),
+                )
+            ],
+            enhancements=[
+                EnhancementFactory.build(
+                    content=AbstractContentEnhancementFactory.build()
+                ),
+                *(
+                    EnhancementFactory.build(
+                        content=LinkedDataEnhancementFactory.build(vocabulary_uri=uri)
+                    )
+                    for uri in vocabularies
+                ),
+            ],
+        )
+
+        result = RobotAutomationRuleFieldsProjection.get_from_reference(reference)
+
+        assert sorted(result.enhancement_types) == ["abstract", "linked_data"]
+        assert sorted(result.identifier_types) == ["doi", "other"]
+        assert sorted(result.linked_data_vocabularies) == vocabularies[1:]
+
+    def test_raw_enhancement_does_not_change_projection(self, abstract_enhancement):
+        reference = ReferenceFactory.build(enhancements=[abstract_enhancement])
+        with_raw = reference.model_copy(
+            update={
+                "enhancements": [
+                    abstract_enhancement,
+                    EnhancementFactory.build(content=RawEnhancementFactory.build()),
+                ]
+            }
+        )
+
+        before = RobotAutomationRuleFieldsProjection.get_from_reference(reference)
+        after = RobotAutomationRuleFieldsProjection.get_from_reference(with_raw)
+
+        assert before.enhancement_types == ["abstract"]
+        assert after == before
+
+    @pytest.mark.parametrize("missing", [None, []])
+    def test_reference_without_identifiers_or_enhancements(self, missing):
+        reference = Reference(
+            visibility=Visibility.PUBLIC, identifiers=missing, enhancements=missing
+        )
+
+        result = RobotAutomationRuleFieldsProjection.get_from_reference(reference)
+
+        assert result == RobotAutomationRuleFields()
 
 
 class TestLinkedDataProjection:

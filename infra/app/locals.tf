@@ -6,7 +6,8 @@ locals {
   managed_indices = [
     "${var.app_name}-*",
     "reference*",
-    "robot-automation-percolation*"
+    "robot-automation-percolation*",
+    "robot-automation-rule-percolation*"
   ]
 
   environment_configs = {

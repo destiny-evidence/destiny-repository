@@ -22,6 +22,7 @@ from app.domain.references.models.models import (
     PendingEnhancementStatus,
     Reference,
     ReferenceSearchFields,
+    RobotAutomationRuleFields,
 )
 from app.domain.references.models.ris import RisRecord, RisType
 
@@ -262,6 +263,32 @@ class ReferenceSearchFieldsProjection(GenericProjection[ReferenceSearchFields]):
     ) -> CandidateCanonicalSearchFields:
         """Return fields needed for candidate canonical selection."""
         return cls.get_from_reference(reference).to_canonical_candidate_search_fields()
+
+
+class RobotAutomationRuleFieldsProjection(GenericProjection[RobotAutomationRuleFields]):
+    """Projection from a reference to the fields automation rules match on."""
+
+    @classmethod
+    def get_from_reference(cls, reference: Reference) -> RobotAutomationRuleFields:
+        """Project a reference's search fields along with its automation fields."""
+        search_fields = ReferenceSearchFieldsProjection.get_from_reference(reference)
+        return RobotAutomationRuleFields(
+            **dict(search_fields),
+            # Raw content has no consistent shape, so it must not trigger automations
+            enhancement_types={
+                enhancement.content.enhancement_type
+                for enhancement in reference.enhancements or []
+                if enhancement.content.enhancement_type != EnhancementType.RAW
+            },
+            identifier_types={
+                linked.identifier.identifier_type
+                for linked in reference.identifiers or []
+            },
+            linked_data_vocabularies={
+                str(content.vocabulary_uri)
+                for content in search_fields.linked_data_contents
+            },
+        )
 
 
 class CandidateReferenceProjection(GenericProjection[CandidateReference]):
