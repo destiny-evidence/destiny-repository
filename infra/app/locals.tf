@@ -2,6 +2,8 @@ locals {
   name                   = "${var.app_name}-${var.environment}"
   is_production          = var.environment == "production"
   es_index_migrator_name = "es-index-migrator-${var.environment}"
+  task_app_name          = "${var.app_name}-task"
+  scheduled_job_app_name = "${var.app_name}-scheduled-job"
   # var.app_name-* can be removed the list below after we migrate to versioned indicies
   managed_indices = [
     "${var.app_name}-*",

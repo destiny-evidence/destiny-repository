@@ -298,7 +298,7 @@ module "container_app" {
 module "container_app_tasks" {
   source                          = "app.terraform.io/destiny-evidence/container-app/azure"
   version                         = "2.0.1"
-  app_name                        = "${var.app_name}-task"
+  app_name                        = local.task_app_name
   cpu                             = var.container_app_tasks_cpu
   environment                     = var.environment
   container_registry_id           = data.azurerm_container_registry.this.id
@@ -322,7 +322,7 @@ module "container_app_tasks" {
   env_vars = concat(local.env_vars, [
     {
       name  = "APP_NAME"
-      value = "${var.app_name}-task"
+      value = local.task_app_name
     },
     {
       name  = "MESSAGE_BROKER_PAUSED_QUEUES"
@@ -991,7 +991,7 @@ resource "azurerm_container_app_job" "scheduled_jobs" {
         for_each = concat(local.env_vars, [
           {
             name  = "APP_NAME"
-            value = "${var.app_name}-scheduled-job"
+            value = local.scheduled_job_app_name
           },
           {
             name  = "AZURE_CLIENT_ID"
