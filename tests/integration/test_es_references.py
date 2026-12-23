@@ -1190,7 +1190,7 @@ async def test_robot_automation_rule_percolation(
         enhancements: list[Enhancement],
         linked_data_projection: LinkedDataProjection | None = None,
     ) -> RobotAutomationRuleFields:
-        return RobotAutomationRuleFields.from_rule_fields(
+        return RobotAutomationRuleFields.from_projections(
             RobotAutomationRuleFieldsProjection.get_from_reference(
                 ReferenceFactory.build(
                     identifiers=reference.identifiers, enhancements=enhancements

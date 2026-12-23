@@ -539,16 +539,16 @@ class RobotAutomationRuleFields(ReferenceSearchFieldsMixin):
     """Vocabulary URIs from LinkedDataEnhancements."""
 
     @classmethod
-    def from_rule_fields(
+    def from_projections(  # type: ignore[override]
         cls,
-        rule_fields: DomainRobotAutomationRuleFields,
+        search_fields: DomainRobotAutomationRuleFields,
         linked_data_projection: LinkedDataProjection | None = None,
     ) -> Self:
         """Create a RobotAutomationRuleFields from pre-computed projections."""
-        document = cls.from_projections(rule_fields, linked_data_projection)
-        document.enhancement_types = rule_fields.enhancement_types
-        document.identifier_types = rule_fields.identifier_types
-        document.linked_data_vocabularies = rule_fields.linked_data_vocabularies
+        document = super().from_projections(search_fields, linked_data_projection)
+        document.enhancement_types = search_fields.enhancement_types
+        document.identifier_types = search_fields.identifier_types
+        document.linked_data_vocabularies = search_fields.linked_data_vocabularies
         return document
 
 
