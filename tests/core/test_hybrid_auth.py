@@ -7,6 +7,7 @@ or a successful JWT authentication.
 
 import datetime
 from collections.abc import AsyncGenerator, Callable
+from unittest.mock import AsyncMock
 from uuid import uuid7
 
 import destiny_sdk
@@ -37,6 +38,7 @@ from app.domain.references.routes import (
     enhancement_request_router,
     robot_enhancement_batch_router,
 )
+from app.domain.references.service import ReferenceService
 from app.domain.robots.models.sql import Robot as SQLRobot
 
 
@@ -290,14 +292,20 @@ async def test_robot_can_claim_its_own_batch(
     assert response.status_code == status.HTTP_204_NO_CONTENT
 
 
-async def test_robot_cannot_claim_another_robots_batch(
+async def test_robot_cannot_claim_another_robots_batch(  # noqa: PLR0913
     client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
     es_client: AsyncElasticsearch,  # noqa: ARG001
     auth_settings_production: None,  # noqa: ARG001
     registered_robot_auth: destiny_sdk.client.HMACSigningAuth,
     other_robot: SQLRobot,
 ) -> None:
     """Test a robot is refused another robot's pending enhancements."""
+    claim = AsyncMock(return_value=None)
+    monkeypatch.setattr(
+        ReferenceService, "claim_and_create_robot_enhancement_batch", claim
+    )
+
     response = await client.post(
         "/v1/robot-enhancement-batches/",
         params={"robot_id": str(other_robot.id)},
@@ -305,6 +313,7 @@ async def test_robot_cannot_claim_another_robots_batch(
     )
 
     assert response.status_code == status.HTTP_403_FORBIDDEN
+    claim.assert_not_awaited()
 
 
 async def test_robot_check_does_not_apply_to_jwt_callers(  # noqa: PLR0913
@@ -371,7 +380,7 @@ async def test_robot_cannot_renew_another_robots_batch(  # noqa: PLR0913
     assert other_robots_work.expires_at == lease_expiry
 
 
-async def test_robot_cannot_submit_results_for_another_robots_batch(  # noqa: PLR0913
+async def test_robot_cannot_fail_another_robots_batch(  # noqa: PLR0913
     client: AsyncClient,
     session: AsyncSession,
     es_client: AsyncElasticsearch,  # noqa: ARG001

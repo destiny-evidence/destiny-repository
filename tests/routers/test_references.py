@@ -1071,9 +1071,10 @@ async def test_lookup_references_invalid_identifier_format(
 
 async def test_get_robot_enhancement_batch_nonexistent_batch(client: AsyncClient):
     """Test getting a robot enhancement batch that does not exist."""
-    response = await client.get(f"/v1/robot-enhancement-batces/{uuid7()}/")
+    response = await client.get(f"/v1/robot-enhancement-batches/{uuid7()}/")
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert "RobotEnhancementBatch" in response.json()["detail"]
 
 
 async def test_robot_enhancement_batch_renew_lease(
