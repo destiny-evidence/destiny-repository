@@ -215,6 +215,34 @@ def authenticated_robot_id(
     return getattr(request.state, "hmac_client_id", None)
 
 
+def _check_robot_owns_batches(
+    caller_robot_id: destiny_sdk.UUID | None, robot_id: destiny_sdk.UUID
+) -> None:
+    if caller_robot_id and caller_robot_id != robot_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Robots may only access their own enhancement batches.",
+        )
+
+
+async def check_robot_enhancement_batch_owner(
+    robot_enhancement_batch_id: Annotated[
+        destiny_sdk.UUID,
+        Path(description="The ID of the robot enhancement batch."),
+    ],
+    caller_robot_id: Annotated[
+        destiny_sdk.UUID | None, Depends(authenticated_robot_id)
+    ],
+    reference_service: Annotated[ReferenceService, Depends(reference_service)],
+) -> None:
+    """Refuse a robot acting on another robot's batch."""
+    if caller_robot_id:
+        batch = await reference_service.get_robot_enhancement_batch(
+            robot_enhancement_batch_id
+        )
+        _check_robot_owns_batches(caller_robot_id, batch.robot_id)
+
+
 reference_reader_auth = CachingStrategyAuth(
     selector=choose_auth_strategy_reference_reader,
 )
@@ -1314,11 +1342,7 @@ async def request_robot_enhancement_batch(
 
     This endpoint is used by robots to poll for new enhancement requests.
     """
-    if caller_robot_id and caller_robot_id != robot_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Robots may only access their own enhancement batches.",
-        )
+    _check_robot_owns_batches(caller_robot_id, robot_id)
     if limit > settings.max_pending_enhancements_batch_size:
         limit = settings.max_pending_enhancements_batch_size
         logger.warning(
@@ -1354,6 +1378,7 @@ async def request_robot_enhancement_batch(
         ),
     ],
     summary="Renew the lease on an existing batch of references to enhance",
+    dependencies=[Depends(check_robot_enhancement_batch_owner)],
     status_code=status.HTTP_200_OK,
     responses={
         status.HTTP_409_CONFLICT: {
@@ -1409,6 +1434,7 @@ async def renew_robot_enhancement_batch_lease(
     "/{robot_enhancement_batch_id}/",
     response_model=destiny_sdk.robots.RobotEnhancementBatch,
     summary="Get an existing batch of references to enhance",
+    dependencies=[Depends(check_robot_enhancement_batch_owner)],
 )
 async def get_robot_enhancement_batch(
     robot_enhancement_batch_id: destiny_sdk.UUID,
@@ -1573,6 +1599,7 @@ enhancement_request_router.include_router(enhancement_request_search_router)
 @robot_enhancement_batch_router.post(
     "/{robot_enhancement_batch_id}/results/",
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(check_robot_enhancement_batch_owner)],
 )
 async def fulfill_robot_enhancement_batch(
     robot_enhancement_batch_id: Annotated[
