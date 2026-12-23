@@ -44,6 +44,7 @@ from app.domain.references.models.models import (
     FacetTotals,
     LinkedExternalIdentifier,
     PendingEnhancementStatus,
+    RobotEnhancementBatch,
     Visibility,
 )
 from app.domain.references.models.sql import Enhancement as SQLEnhancement
@@ -229,6 +230,18 @@ async def add_robot_enhancement_batch(
     session.add(pending_enhancement)
     await session.commit()
     return robot_enhancement_batch.to_domain()
+
+
+@pytest.fixture
+async def robot_enhancement_batch(session: AsyncSession) -> RobotEnhancementBatch:
+    """Create a robot enhancement batch with one pending enhancement."""
+    robot = await add_robot(session)
+    reference = await add_reference(session)
+    enhancement_request = await add_enhancement_request(session, robot, reference)
+    pending_enhancement = await add_pending_enhancement(
+        session, reference, enhancement_request
+    )
+    return await add_robot_enhancement_batch(session, pending_enhancement)
 
 
 async def add_enhancement(session: AsyncSession, reference_id: UUID):
@@ -801,21 +814,11 @@ async def test_request_robot_enhancement_batch_missing_robot_id(
 
 
 async def test_get_robot_enhancement_batch_happy_path(
-    session: AsyncSession,
     client: AsyncClient,
+    robot_enhancement_batch: RobotEnhancementBatch,
     mock_blob_repository: None,  # noqa: ARG001
 ):
     """Test getting an existing robot batch by id."""
-    robot = await add_robot(session)
-    reference = await add_reference(session)
-    enhancement_request = await add_enhancement_request(session, robot, reference)
-    pending_enhancement = await add_pending_enhancement(
-        session, reference, enhancement_request
-    )
-    robot_enhancement_batch = await add_robot_enhancement_batch(
-        session, pending_enhancement
-    )
-
     response = await client.get(
         f"/v1/robot-enhancement-batches/{robot_enhancement_batch.id}/"
     )
@@ -1071,14 +1074,16 @@ async def test_lookup_references_invalid_identifier_format(
 
 async def test_get_robot_enhancement_batch_nonexistent_batch(client: AsyncClient):
     """Test getting a robot enhancement batch that does not exist."""
-    response = await client.get(f"/v1/robot-enhancement-batces/{uuid7()}/")
+    response = await client.get(f"/v1/robot-enhancement-batches/{uuid7()}/")
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert "RobotEnhancementBatch" in response.json()["detail"]
 
 
 async def test_robot_enhancement_batch_renew_lease(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
+    robot_enhancement_batch: RobotEnhancementBatch,
 ):
     """Test renewing a lease on a robot enhancement batch."""
     dt = datetime.timedelta(minutes=5)
@@ -1089,16 +1094,15 @@ async def test_robot_enhancement_batch_renew_lease(
         ReferenceService, "renew_robot_enhancement_batch_lease", mock_renew_lease
     )
 
-    _id = uuid7()
     response = await client.patch(
-        f"/v1/robot-enhancement-batches/{_id}/renew-lease/?lease={dt_iso}"
+        f"/v1/robot-enhancement-batches/{robot_enhancement_batch.id}/renew-lease/?lease={dt_iso}"
     )
 
     assert response.status_code == status.HTTP_200_OK
     assert response.text == expiry.isoformat()
 
     mock_renew_lease.assert_awaited_once_with(
-        robot_enhancement_batch_id=_id,
+        robot_enhancement_batch_id=robot_enhancement_batch.id,
         lease_duration=dt,
     )
 
@@ -1106,6 +1110,7 @@ async def test_robot_enhancement_batch_renew_lease(
 async def test_robot_enhancement_batch_renew_lease_empty_response(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
+    robot_enhancement_batch: RobotEnhancementBatch,
 ):
     """Test renewing a lease on a robot enhancement batch with no renewals left."""
     dt = datetime.timedelta(minutes=5)
@@ -1116,9 +1121,8 @@ async def test_robot_enhancement_batch_renew_lease_empty_response(
         ReferenceService, "renew_robot_enhancement_batch_lease", mock_renew_lease
     )
 
-    _id = uuid7()
     response = await client.patch(
-        f"/v1/robot-enhancement-batches/{_id}/renew-lease/?lease={dt_iso}"
+        f"/v1/robot-enhancement-batches/{robot_enhancement_batch.id}/renew-lease/?lease={dt_iso}"
     )
 
     assert response.status_code == status.HTTP_409_CONFLICT
@@ -1128,7 +1132,7 @@ async def test_robot_enhancement_batch_renew_lease_empty_response(
     )
 
     mock_renew_lease.assert_awaited_once_with(
-        robot_enhancement_batch_id=_id,
+        robot_enhancement_batch_id=robot_enhancement_batch.id,
         lease_duration=dt,
     )
 
