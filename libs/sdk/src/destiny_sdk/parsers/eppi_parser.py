@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -43,6 +44,10 @@ from destiny_sdk.visibility import Visibility
 # The URL field of an EPPI export may hold a link to the reference in destiny, e.g.
 # https://data.evidence-repository.org/esea/references/019f880e-2c39-7138-a387-221808f02d98
 REFERENCE_URL_PATTERN = re.compile(r"/references/(?P<reference_id>[0-9a-fA-F-]{36})/?$")
+
+PROQUEST_DOCVIEW_PATTERN = re.compile(
+    r"proquest[.-]com\S*?/docview/(?P<proquest_id>\d+)", re.IGNORECASE
+)
 
 _REFERENCE_ID_ADAPTER: TypeAdapter[UUID] = TypeAdapter(UUID)
 
@@ -171,17 +176,36 @@ class EPPIParser:
         except ValidationError:
             return None
 
+    def _parse_proquest_url(self, url: str) -> ProQuestIdentifier | None:
+        """Attempt to parse a ProQuest identifier from a docview url."""
+        match = PROQUEST_DOCVIEW_PATTERN.search(url)
+        if not match:
+            return None
+        try:
+            return ProQuestIdentifier(identifier=match.group("proquest_id"))
+        except ValidationError:
+            return None
+
+    def _parse_hostname(self, url: str) -> str:
+        """Return the lowercased hostname of a url, with or without a scheme."""
+        try:
+            return urlsplit(url if "://" in url else f"//{url}").hostname or ""
+        except ValueError:
+            return ""
+
     def _parse_url_to_identifier(self, url: str) -> ExternalIdentifier | None:
         """Attempt to parse an external identifier from a url string."""
         url = url.strip()
+        hostname = self._parse_hostname(url=url)
+        if "proquest" in hostname:
+            return self._parse_proquest_url(url=url)
+
         identifier_cls: type[ExternalIdentifier] | None = None
-        if "doi.org" in url:
+        if "doi.org" in hostname:
             identifier_cls = DOIIdentifier
-        elif "eric" in url:
+        elif "eric" in hostname:
             identifier_cls = ERICIdentifier
-        elif "proquest" in url:
-            identifier_cls = ProQuestIdentifier
-        elif "openalex" in url:
+        elif "openalex" in hostname:
             identifier_cls = OpenAlexIdentifier
         else:
             return None
